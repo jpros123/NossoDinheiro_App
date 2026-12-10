@@ -1,0 +1,9 @@
+{
+  "name": "nosso-dinheiro",
+  "private": true,
+  "type": "module",
+  "description": "Controle financeiro do casal (site estático; o package.json existe só para rodar os testes).",
+  "scripts": {
+    "test": "node --test"
+  }
+}
