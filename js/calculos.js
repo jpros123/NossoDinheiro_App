@@ -409,4 +409,3 @@ export function gerarIcs(A, hoje) {
   if (!eventos.length) return null;
   return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Nosso Dinheiro//Vencimentos de cartao//PT-BR", "CALSCALE:GREGORIAN", ...eventos, "END:VCALENDAR", ""].join("\r\n");
 }
-

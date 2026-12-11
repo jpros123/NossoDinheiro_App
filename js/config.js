@@ -29,4 +29,3 @@ export const PADRAO = {
     "Presentes", "Taxas e juros", "Poupança", "Outros"
   ]
 };
-
