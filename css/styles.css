@@ -5,17 +5,17 @@
   --superficie: #ffffff;
   --superficie-2: #fbf0ee;
   --texto: #3d2b2e;
-  --texto-2: #8a6f72;
+  --texto-2: #7d6165;
   --linha: #f0d9d7;
   --marca: #b85c6e;
   --marca-forte: #9c4658;
   --marca-suave: #fbe9e7;
-  --positivo: #5f8a6a;
+  --positivo: #4a7055;
   --negativo: #a63d4e;
-  --pendente: #b07d2e;
+  --pendente: #8f6420;
   --pendente-fundo: #fdf0d3;
   --pago-fundo: #f3e3e0;
-  --reservado: #8b6fd8;
+  --reservado: #6f55c4;
   --reservado-fundo: #ece6f8;
   --tinta: #4a2c33;
   --tinta-2: #6b3a44;
@@ -140,7 +140,7 @@ h3 { font-size: 1rem; font-weight: 650; }
 @media (prefers-color-scheme: dark) { .btn-primario { color: #fff; } }
 .btn.perigo { color: var(--negativo); }
 .btn.arquivo { cursor: pointer; }
-.link { border: 0; background: none; color: var(--marca); font-weight: 600; font-size: .85rem; padding: 0; }
+.link { border: 0; background: none; color: var(--marca-forte); font-weight: 600; font-size: .85rem; padding: 0; }
 
 .cartao { background: var(--superficie); border-radius: var(--raio); padding: 16px; box-shadow: var(--sombra); min-width: 0; }
 .cartao-titulo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
@@ -280,7 +280,7 @@ input:focus, select:focus { outline: 2px solid var(--marca); outline-offset: 1px
 
 /* Despesa fixa x avulsa */
 .tag-fixa { border: 1px solid var(--linha); background: var(--superficie-2); color: var(--texto-2); border-radius: 8px; padding: 2px 8px; font-size: .72rem; font-weight: 700; flex-shrink: 0; }
-.tag-fixa.on { background: var(--marca-suave); color: var(--marca); border-color: transparent; }
+.tag-fixa.on { background: var(--marca-suave); color: var(--marca-forte); border-color: transparent; }
 .segmentado { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .segmentado label { position: relative; cursor: pointer; }
 .segmentado input { position: absolute; opacity: 0; }
@@ -348,7 +348,7 @@ h3 { font-weight: 700; letter-spacing: -.01em; }
 .nav-item.ativo svg { background: var(--marca-suave); color: var(--marca-forte); }
 
 .fab { width: 60px; height: 60px; border-radius: 20px; background: linear-gradient(145deg, var(--marca), var(--marca-forte)); box-shadow: 0 12px 28px -6px color-mix(in srgb, var(--marca) 60%, transparent); bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom)); font-weight: 300; }
-@media (prefers-color-scheme: dark) { .fab { color: #1d1013; } }
+@media (prefers-color-scheme: dark) { .fab { color: #fff; } }
 
 /* Menu lateral escuro (computador) */
 @media (min-width: 900px) {
@@ -401,7 +401,7 @@ h3 { font-weight: 700; letter-spacing: -.01em; }
 .chip:hover { border-color: var(--texto-2); }
 .chip.ativo { background: var(--tinta); border-color: var(--tinta); color: #fff; }
 .chip.ativo b { color: rgba(255, 255, 255, .75); opacity: 1; }
-@media (prefers-color-scheme: dark) { .chip.ativo { background: var(--marca); border-color: var(--marca); color: #1d1013; } .chip.ativo b { color: rgba(29, 16, 19, .75); } }
+/* chip ativo: o mesmo nos dois modos — fundo ameixa, texto branco (a regra escura antiga invertia para rosa-claro com texto escuro) */
 .pill { border: 1px solid var(--linha); border-radius: 999px; padding: 6px 12px; }
 
 /* Barras de progresso */
@@ -601,8 +601,8 @@ h3 { font-size: 1.02rem; }
 .icone-cartao { border-radius: 6px; }
 
 /* Botões e FAB no rosa do tema */
-.btn-primario { background: linear-gradient(145deg, #c96a7c, var(--marca-forte)); }
-.fab { background: linear-gradient(145deg, #c96a7c, var(--marca-forte)); box-shadow: 0 14px 30px -8px color-mix(in srgb, var(--rosa) 65%, transparent); }
+.btn-primario { background: linear-gradient(145deg, #a94f60, var(--marca-forte)); }
+.fab { background: linear-gradient(145deg, #a94f60, var(--marca-forte)); box-shadow: 0 14px 30px -8px color-mix(in srgb, var(--rosa) 65%, transparent); }
 @media (prefers-color-scheme: dark) { .fab { color: #fff; } }
 
 /* Navegação: ativa em pílula rosa */
@@ -741,3 +741,131 @@ h3 { font-size: 1.02rem; }
   .cfg-campos { grid-template-columns: 1fr 1fr; }
   .cfg-campos .campo:last-child { grid-column: 1 / -1; }
 }
+
+/* =====================================================================
+   Correções do print do usuário (modo escuro, Nov/2026)
+   ===================================================================== */
+/* Aviso do topo ("Fatura atrasada", tetos): estava em âmbar/oliva, fora da
+   paleta Blush. Agora é rosa/ameixa nos dois modos, com o título em rosa
+   forte — e o texto continua claro no escuro. Os chips pequenos de status
+   "Pendente" continuam âmbar, porque ali o âmbar é significado, não fundo. */
+.aviso {
+  background: color-mix(in srgb, var(--rosa) 14%, var(--superficie));
+  border: 1px solid color-mix(in srgb, var(--rosa) 38%, transparent);
+  color: var(--texto);
+}
+.aviso > strong, .aviso-venc strong, .aviso-teto strong { color: var(--marca-forte); }
+.aviso ul { color: var(--texto); }
+
+/* FAB no escuro: o "+" branco sumia no rosa bem claro do degradê.
+   No escuro o degradê fica mais fechado e o "+" continua branco. */
+@media (prefers-color-scheme: dark) {
+  .fab { background: linear-gradient(145deg, #b85c6e, #6e2f3d); color: #fff; }
+}
+
+/* =====================================================================
+   Auditoria de contraste em todas as abas (modo claro e escuro)
+   ===================================================================== */
+/* Botão primário no escuro: o degradê claro (#c96a7c -> rosa bem claro)
+   deixava o texto branco com contraste 1.73 — o mesmo tipo de erro do
+   chip selecionado, mas no botão Salvar/Importar/Marcar como acertado.
+   No escuro o degradê fica fechado (#a94f60 -> #6e2f3d) e o texto branco
+   fica 5.28 / 9.83. (O texto escuro que havia antes era melhor que o
+   branco sobre o degradê claro; agora o par correto é degradê escuro
+   com texto branco.) */
+@media (prefers-color-scheme: dark) {
+  .btn-primario { background: linear-gradient(145deg, #a94f60, #6e2f3d); border-color: transparent; color: #fff; }
+  .btn-primario:hover { background: #6e2f3d; border-color: transparent; }
+}
+
+/* =====================================================================
+   Painel vivo — Resumo
+   ===================================================================== */
+/* Saudação e etiquetas de seção */
+.etiqueta-vivo { display: inline-block; font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--marca-forte); margin: 18px 0 8px; }
+.cabecalho-tela.vivo { margin-bottom: 12px; }
+.cabecalho-tela.vivo h2 { font-family: var(--fonte-display); font-size: 1.5rem; }
+.cabecalho-tela.vivo .sub { color: var(--texto-2); margin: 2px 0 0; }
+
+/* Atenção agora: faturas urgentes e tetos num só cartão */
+.atencao-vivo { background: linear-gradient(135deg, color-mix(in srgb, var(--marca-suave) 80%, var(--superficie)), var(--superficie)); border: 1px solid color-mix(in srgb, var(--rosa) 40%, transparent); border-radius: 22px; padding: 16px; margin-bottom: 14px; }
+.atencao-vivo .rotulo { font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--marca-forte); margin-bottom: 8px; }
+.atencao-vivo ul { margin: 0; padding-left: 18px; }
+.atencao-vivo li { margin: 3px 0; }
+.atencao-vivo p { margin: 0; color: var(--texto-2); }
+.atencao-vivo.tudo-em-dia { background: color-mix(in srgb, var(--positivo) 10%, var(--superficie)); border-color: color-mix(in srgb, var(--positivo) 30%, transparent); }
+.atencao-vivo.tudo-em-dia .rotulo { color: var(--positivo); }
+
+/* Próximo passo: uma ação, com botão */
+.passo-vivo { display: flex; align-items: center; gap: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--marca-suave) 80%, var(--superficie)), var(--superficie)); border: 1px solid color-mix(in srgb, var(--rosa) 35%, transparent); border-radius: 22px; padding: 16px 18px; margin-bottom: 14px; }
+.passo-vivo .num { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--tinta); color: #fff; display: grid; place-items: center; font-family: var(--fonte-display); font-weight: 700; font-size: 1.1rem; }
+.passo-vivo b { display: block; }
+.passo-vivo small { color: var(--texto-2); }
+.passo-vivo .btn { margin-left: auto; flex-shrink: 0; }
+
+/* Fluxo do dinheiro: a renda entra em cima, se divide nas categorias e sobra embaixo */
+.fluxo .origem-fluxo { display: flex; justify-content: space-between; align-items: baseline; background: var(--superficie-2); border-radius: 14px; padding: 12px 14px; }
+.fluxo .origem-fluxo span { color: var(--texto-2); font-size: .82rem; font-weight: 600; }
+.fluxo .origem-fluxo strong { font-family: var(--fonte-display); font-size: 1.25rem; }
+.seta-fluxo { text-align: center; color: var(--marca); font-size: 1.1rem; line-height: 1.3; }
+.barra-fluxo { display: flex; height: 16px; border-radius: 999px; overflow: hidden; margin: 6px 0 12px; }
+.barra-fluxo i { display: block; height: 100%; }
+.bloco-fluxo { display: flex; align-items: center; gap: 12px; border: 1px solid var(--linha); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; background: var(--superficie-2); cursor: pointer; }
+.bloco-fluxo .cor { width: 10px; height: 38px; border-radius: 99px; flex-shrink: 0; }
+.bloco-fluxo .num { text-align: right; font-weight: 700; }
+.bloco-fluxo .num small { display: block; color: var(--texto-2); font-size: .72rem; font-weight: 400; }
+.bloco-fluxo.alerta .linha-info small { color: var(--negativo); }
+.bloco-fluxo.sobra { border-color: var(--marca); background: var(--marca-suave); }
+
+/* =====================================================================
+   Toque longo para editar + busca sempre visível
+   ===================================================================== */
+/* A linha não seleciona texto ao segurar, e mostra que o toque longo
+   pegou com o fundo rosa suave enquanto o dedo está nela */
+.linha { -webkit-touch-callout: none; user-select: none; }
+.linha.pressionando { background: var(--marca-suave); border-radius: 12px; }
+/* A busca fica presa logo abaixo do seletor de mês enquanto a lista rola */
+.busca { position: sticky; top: calc(66px + env(safe-area-inset-top)); z-index: 5; background: var(--fundo); padding: 8px 0; margin: 0 0 4px; }
+
+/* =====================================================================
+   Ação rápida — atalhos de lançamento
+   ===================================================================== */
+.rapido { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.atalho { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--superficie-2); border: 1.5px solid var(--linha); border-radius: 16px; padding: 12px 14px; color: var(--texto); font: inherit; cursor: pointer; }
+.atalho .icone { width: 38px; height: 38px; flex-shrink: 0; border-radius: 12px; background: var(--marca-suave); color: var(--marca-forte); display: grid; place-items: center; font-weight: 800; font-size: 1rem; }
+.atalho b { display: block; font-size: .92rem; }
+.atalho small { color: var(--texto-2); font-size: .78rem; }
+.atalho .valor { margin-left: auto; font-family: var(--fonte-display); font-weight: 700; font-size: 1rem; white-space: nowrap; }
+.atalho.repetir { border-color: var(--marca); background: var(--marca-suave); }
+.atalho.repetir .icone { background: var(--tinta); color: #fff; }
+.divisor { display: flex; align-items: center; gap: 10px; color: var(--texto-2); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 4px 0 12px; }
+.divisor::before, .divisor::after { content: ""; flex: 1; height: 1px; background: var(--linha); }
+
+/* =====================================================================
+   Vida de casal — comprovante com foto e metas por pessoa
+   ===================================================================== */
+.campo-foto { margin-top: 12px; }
+.foto-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; border: 1px solid var(--linha); display: block; margin-bottom: 10px; }
+.acoes-foto { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-foto input { display: none; }
+.tem-foto { font-size: .8rem; }
+.titulo-grupo { display: flex; align-items: center; gap: 10px; font-family: var(--fonte-display); font-size: 1.05rem; margin: 20px 2px 10px; }
+.titulo-grupo .avatar-pessoa { width: 32px; height: 32px; font-size: .75rem; }
+
+/* =====================================================================
+   Patrimônio e investimentos
+   ===================================================================== */
+.patrimonio-hero { background: linear-gradient(135deg, var(--tinta-2), var(--tinta)); border-radius: 24px; padding: 20px; margin-bottom: 14px; color: #fff; }
+.patrimonio-hero span { color: rgba(255,255,255,.8); font-size: .82rem; font-weight: 600; }
+.patrimonio-hero strong { display: block; font-family: var(--fonte-display); font-size: 2.1rem; line-height: 1.15; margin: 4px 0; }
+.patrimonio-hero small { color: #f0b6c0; font-size: .85rem; font-weight: 600; }
+.evolucao { display: flex; align-items: flex-end; gap: 8px; height: 110px; margin: 10px 0 4px; }
+.col-evolucao { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+.col-evolucao i { display: block; width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, var(--marca), var(--marca-forte)); }
+.col-evolucao span { font-size: .68rem; color: var(--texto-2); }
+.col-evolucao b { font-size: .68rem; }
+.conta-icone { width: 40px; height: 40px; border-radius: 12px; background: var(--superficie-2); border: 1px solid var(--linha); display: grid; place-items: center; font-size: 1.05rem; flex-shrink: 0; }
+.linha-info:not([data-acao]) { cursor: default; }
+
+.login-links { margin-top: 14px; font-size: .8rem; text-align: center; }
+.login-links a { color: var(--texto-2); }
