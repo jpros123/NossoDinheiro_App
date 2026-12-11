@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 // O store.js roda no navegador (window/localStorage); aqui simulamos os dois
 // antes de importar o módulo.
@@ -110,4 +111,10 @@ test("LocalStore: dados corrompidos no armazenamento não derrubam a leitura", (
   let lista = "não chamado";
   s.observar("despesas", (itens) => { lista = itens; });
   assert.deepEqual(lista, []);
+});
+
+test("store.js: 'store' declarado uma única vez (regressão do erro 'Identifier store has already been declared')", () => {
+  const fonte = readFileSync(new URL("../js/store.js", import.meta.url), "utf-8");
+  const declaracoes = fonte.match(/^\s*(?:export\s+)?(?:const|let|var)\s+store\b/gm) || [];
+  assert.equal(declaracoes.length, 1, `esperava 1 declaração de 'store' em js/store.js, encontrei ${declaracoes.length}`);
 });
