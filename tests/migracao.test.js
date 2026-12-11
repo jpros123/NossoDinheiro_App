@@ -34,6 +34,12 @@ test("migrarItem migra cartao/quem/pessoa sem tocar no resto", () => {
   assert.equal(migrarItem("texto"), "texto");
 });
 
+test("migrarItem: meta sem pessoa vira do casal; pessoa antiga é migrada", () => {
+  assert.equal(migrarItem({ tipo: "meta", nome: "Viagem" }).pessoa, "Casal");
+  assert.equal(migrarItem({ tipo: "reserva", nome: "Reserva", pessoa: "Thais" }).pessoa, "Duda");
+  assert.equal(migrarItem({ tipo: "meta", nome: "Viagem", pessoa: "JP" }).pessoa, "JP");
+});
+
 test("migrarAjustes migra cartões, cores, config e pessoas", () => {
   const a = migrarAjustes({
     cartoes: ["Cresol Igor", "Nu Duda"],

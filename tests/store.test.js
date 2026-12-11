@@ -23,8 +23,8 @@ const limpar = () => Object.keys(armazenamento._dados).forEach((k) => delete arm
 
 const { COLECOES, novoId, LocalStore } = await import("../js/store.js");
 
-test("COLECOES: exatamente as 7 coleções que o app e o firestore.rules conhecem", () => {
-  assert.deepEqual([...COLECOES].sort(), ["acertos", "aportes", "cartoes", "despesas", "faturas", "metas", "rendas"]);
+test("COLECOES: exatamente as 8 coleções que o app e o firestore.rules conhecem", () => {
+  assert.deepEqual([...COLECOES].sort(), ["acertos", "aportes", "cartoes", "despesas", "faturas", "metas", "patrimonio", "rendas"]);
 });
 
 test("novoId: único e só com caracteres seguros para id de documento", () => {

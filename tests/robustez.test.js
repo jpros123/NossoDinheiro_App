@@ -22,8 +22,8 @@ test("firestore.rules: só a casa 'casal', sem curingas de casa ou coleção", (
   assert.ok(!regras.includes("match /{document=**}"), "sem acesso recursivo a tudo");
 });
 
-test("firestore.rules: exatamente as 7 coleções do app, cada uma com regra própria", () => {
-  assert.deepEqual([...COLECOES].sort(), ["acertos", "aportes", "cartoes", "despesas", "faturas", "metas", "rendas"]);
+test("firestore.rules: exatamente as 8 coleções do app, cada uma com regra própria", () => {
+  assert.deepEqual([...COLECOES].sort(), ["acertos", "aportes", "cartoes", "despesas", "faturas", "metas", "patrimonio", "rendas"]);
   for (const col of COLECOES) {
     assert.ok(regras.includes(`match /${col}/{docId}`), `falta a regra da coleção ${col}`);
   }

@@ -24,11 +24,11 @@ const dados = () => ({
   faturas: [], metas: [], aportes: []
 });
 
-test("montarBackup: versão, data e as 7 coleções", () => {
+test("montarBackup: versão, data e as 8 coleções", () => {
   const b = montarBackup(dados(), new Date("2026-12-10T10:00:00Z"));
   assert.equal(b.versao, BACKUP_VERSAO);
   assert.equal(b.exportadoEm, "2026-12-10T10:00:00.000Z");
-  assert.deepEqual(Object.keys(b).sort(), ["acertos", "ajustes", "aportes", "cartoes", "despesas", "exportadoEm", "faturas", "metas", "rendas", "versao"]);
+  assert.deepEqual(Object.keys(b).sort(), ["acertos", "ajustes", "aportes", "cartoes", "despesas", "exportadoEm", "faturas", "metas", "patrimonio", "rendas", "versao"]);
   assert.equal(contarItensBackup(b), 3);
   assert.equal(montarBackup({}).despesas.length, 0); // dados ausentes viram listas vazias
 });
