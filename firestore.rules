@@ -11,8 +11,8 @@ rules_version = '2';
 // O que estas regras travam (antes qualquer casa e qualquer coleção passavam):
 //  - só existe a casa `casal` (CASA_ID em js/config.js); qualquer outro
 //    caminho em /casas/... é negado por padrão (não há regra que o permita);
-//  - só as 7 coleções que o app usa: despesas, cartoes, rendas, faturas,
-//    metas, aportes e acertos. Qualquer outra coleção (ou subcoleção) é negada;
+//  - só as 8 coleções que o app usa: despesas, cartoes, rendas, faturas,
+//    metas, aportes, acertos e patrimonio. Qualquer outra coleção (ou subcoleção) é negada;
 //  - o documento da casa em si guarda só os `ajustes` do app.
 //
 // Para publicar: Firebase → Firestore Database → Regras → colar este arquivo
@@ -53,6 +53,9 @@ service cloud.firestore {
         allow read, write: if permitido();
       }
       match /acertos/{docId} {
+        allow read, write: if permitido();
+      }
+      match /patrimonio/{docId} {
         allow read, write: if permitido();
       }
     }

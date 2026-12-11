@@ -1,9 +1,9 @@
 // Service worker: deixa o app abrir offline e instalável no celular/tablet.
 // Os dados offline ficam no cache do próprio Firestore; aqui guardamos só os arquivos do app.
-const VERSAO = "fc-v22";
+const VERSAO = "fc-v31";
 const ARQUIVOS = [
-  "./", "index.html", "css/styles.css", "js/app.js", "js/store.js", "js/config.js", "js/importer.js", "js/calculos.js", "js/extrato.js", "js/relatorios.js", "js/acerto.js", "js/backup.js", "js/migracao.js",
-  "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"
+  "./", "index.html", "css/styles.css", "js/app.js", "js/store.js", "js/config.js", "js/importer.js", "js/calculos.js", "js/extrato.js", "js/relatorios.js", "js/acerto.js", "js/backup.js", "js/migracao.js", "js/atalhos.js", "js/fluxo.js", "js/comprovante.js", "js/patrimonio.js",
+  "manifest.webmanifest", "privacidade.html", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"
 ];
 const CDNS = ["www.gstatic.com", "cdn.jsdelivr.net", "cdn.sheetjs.com"];
 
