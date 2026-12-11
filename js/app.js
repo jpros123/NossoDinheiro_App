@@ -2,10 +2,15 @@ import { store, firebaseConfigurado, novoId, COLECOES } from "./store.js";
 import {
   somar as soma, subtrair, dividirEmParcelas, mesHoje, somaMes, faturaId,
   calcularMes, calcularSobras, projetarMeses, mediaEssencial, calcularMetas, LIMITE_COMPROMETIMENTO,
-  hojeISO, calcularVencimentos, calcularLimites, gerarIcs
+  hojeISO, calcularVencimentos, calcularLimites, gerarIcs, ajustarParcelasEditadas
 } from "./calculos.js";
 import { PADRAO } from "./config.js";
 import { lerPlanilha, adivinharTipo, semAcento, dinheiro } from "./importer.js";
+import { parseExtrato, filtrarJaExistentes } from "./extrato.js";
+import { resumoMensal, resumoAnual, compararAnos, evolucaoMetas, listarLancamentos, csvLancamentos, csvResumoMensal, csvAnual } from "./relatorios.js";
+import { calcularAcerto, historicoAcertos } from "./acerto.js";
+import { montarBackup, validarBackup, contarItensBackup, salvarBackupAutomatico, lerBackupAutomatico, CHAVE_BACKUP_AUTO_DATA } from "./backup.js";
+import { migrarItem, migrarAjustes } from "./migracao.js";
 
 // =====================================================================
 // Estado
@@ -13,10 +18,12 @@ import { lerPlanilha, adivinharTipo, semAcento, dinheiro } from "./importer.js";
 const S = {
   usuario: null,
   ajustes: null,
-  despesas: [], cartoes: [], rendas: [], faturas: [], metas: [], aportes: [],
+  despesas: [], cartoes: [], rendas: [], faturas: [], metas: [], aportes: [], acertos: [],
   mes: localStorage.getItem("fc_mes") || mesHoje(),
   aba: "resumo",
   filtroCartao: "todos",
+  busca: "",
+  anoRel: Number((localStorage.getItem("fc_mes") || mesHoje()).slice(0, 4)),
   periodo: 12,
   anoSobras: "todos",
   subSobras: "historico",
@@ -33,12 +40,18 @@ function abaValida(aba) {
   return aba || "resumo";
 }
 
+// Migração de dados antigos: nomes Igor/Thais e "Jp" passam a JP/Duda na leitura.
+// (A lógica vive em js/migracao.js, testada com `npm test`.)
+// Os dados no banco só são regravados quando o item for editado/salvo de novo.
+
 const ABAS = [
   { id: "resumo", nome: "Resumo", icone: '<path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/>' },
   { id: "despesas", nome: "Despesas", icone: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2-3 2V5a2 2 0 0 1 2-2zm2 5h6v2H9zm0 4h6v2H9z"/>' },
   { id: "rendas", nome: "Rendas", icone: '<path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm1 4h-2v1.1A3 3 0 0 0 8.5 10c0 1.9 1.6 2.6 3.1 3 1.2.3 1.9.6 1.9 1.3s-.7 1.2-1.6 1.2c-1 0-1.8-.5-2-1.4H8.1a3.4 3.4 0 0 0 2.9 3V18h2v-1.1c1.6-.3 2.6-1.4 2.6-2.8 0-2-1.7-2.6-3.2-3-1.1-.3-1.8-.5-1.8-1.1 0-.6.6-1 1.4-1 .8 0 1.4.4 1.6 1.1h1.8A3.3 3.3 0 0 0 13 7.1z"/>' },
   { id: "sobras", nome: "Sobras", icone: '<path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/>' },
   { id: "graficos", nome: "Gráficos", icone: '<path d="M4 20V10h3v10zm6.5 0V4h3v16zM17 20v-7h3v7z"/>' },
+  { id: "relatorios", nome: "Relatórios", icone: '<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM9 12h6v1.5H9zm0 4h6v1.5H9z"/>' },
+  { id: "acerto", nome: "Acerto", icone: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99zM21 9l-3.99-4v3H10v2h7.01z"/>' },
   { id: "ajustes", nome: "Ajustes", lateral: true, icone: '<path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>' }
 ];
 
@@ -113,7 +126,7 @@ function renderNav() {
 function renderTopo() {
   $("#rotulo-mes").textContent = rotuloMes(S.mes);
   $("#input-mes").value = S.mes;
-  $("#fab").hidden = ["ajustes", "graficos", "sobras"].includes(S.aba);
+  $("#fab").hidden = ["ajustes", "graficos", "sobras", "relatorios", "acerto"].includes(S.aba);
   const online = navigator.onLine;
   const st = $("#status-sync");
   if (store.modo === "local") { st.textContent = "Local"; st.className = "status-sync local"; }
@@ -127,11 +140,29 @@ function render() {
   renderTopo();
   const c = calcMes(S.mes);
   const tela = $("#tela");
-  const telas = { resumo: telaResumo, despesas: telaDespesas, rendas: telaRendas, sobras: telaSobras, graficos: telaGraficos, ajustes: telaAjustes };
+  const telas = { resumo: telaResumo, despesas: telaDespesas, rendas: telaRendas, sobras: telaSobras, graficos: telaGraficos, relatorios: telaRelatorios, acerto: telaAcerto, ajustes: telaAjustes };
   tela.innerHTML = (telas[S.aba] || telaResumo)(c);
+  if (S.busca) aplicarBusca();
   if (S.aba === "graficos") desenharGraficos();
   if (S.aba === "sobras") desenharSobras();
+  if (S.aba === "relatorios") desenharRelatorios();
 }
+
+// Busca/filtro: esconde as linhas que não combinam, sem recriar a tela
+// (para não perder o foco do campo de busca a cada tecla).
+function aplicarBusca() {
+  const q = semAcento(S.busca || "");
+  document.querySelectorAll("#tela .linha").forEach((el) => {
+    el.style.display = !q || semAcento(el.textContent).includes(q) ? "" : "none";
+  });
+  document.querySelectorAll("#tela .cartao").forEach((card) => {
+    const linhas = card.querySelectorAll(".linha");
+    if (!linhas.length) return;
+    const alguma = [...linhas].some((el) => el.style.display !== "none");
+    card.style.display = !q || alguma ? "" : "none";
+  });
+}
+const campoBusca = (placeholder) => `<div class="busca"><input type="search" id="busca" placeholder="${placeholder}" value="${esc(S.busca || "")}" autocomplete="off" aria-label="Buscar lançamentos"></div>`;
 
 // Observação: campo do formulário e linha na lista
 const campoObs = (valor) => `<label class="campo"><span>Observação (opcional)</span><textarea name="obs" rows="2" maxlength="500" placeholder="Alguma anotação sobre este lançamento">${esc(valor || "")}</textarea></label>`;
@@ -297,6 +328,7 @@ function telaDespesas(c) {
     </div>
   </div>
   <div class="chips rolagem">${chipF("todas", "Todas", c.totalDespesas)}${chipF("fixas", "Fixas", totFixas)}${chipF("avulsas", "Avulsas", totAvulsas)}${chipF("cartoes", "Cartões", c.totalCartoes)}</div>
+  ${campoBusca("Buscar por descrição, tipo, categoria ou cartão…")}
   ${filtro !== "cartoes" ? `<p class="dica"><b>Fixa</b> repete todo mês (entra no "copiar fixas"); <b>avulsa</b> é só deste mês. Toque na etiqueta para trocar, e no status para alternar <b>Pendente → Pago → Reservado</b>.</p>
   ${contas}` : ""}
   ${filtro === "todas" || filtro === "cartoes" ? secaoCartoes(c, filtro === "cartoes") : ""}`;
@@ -351,6 +383,7 @@ function telaRendas(c) {
       <button class="btn btn-primario" data-acao="nova-renda" data-tipo="salario">+ Salário</button>
     </div>
   </div>
+  ${campoBusca("Buscar por descrição ou pessoa…")}
   <div class="grade-2">
     <div class="cartao">
       <div class="cartao-titulo"><h3>Salários e entradas</h3><span class="num">${brl(soma(c.salarios))}</span></div>
@@ -563,6 +596,154 @@ async function desenharSobras() {
   }));
 }
 
+
+// ---------- Relatórios ----------
+function anosComDados() {
+  const anos = [...new Set([...S.despesas, ...S.cartoes, ...S.rendas, ...S.faturas].map((x) => (x.mes || "").slice(0, 4)).filter(Boolean))].sort();
+  if (!anos.includes(String(S.anoRel))) anos.push(String(S.anoRel));
+  return anos.sort();
+}
+function telaRelatorios() {
+  const dados = dadosApp(), A = aj();
+  const ano = S.anoRel;
+  const anual = resumoAnual(dados, A, ano);
+  const comp = compararAnos(dados, A, ano);
+  const r = resumoMensal(dados, A, S.mes);
+  const ev = evolucaoMetas(S.metas, S.aportes, mesHoje());
+  const anos = anosComDados();
+  const varMes = (v) => (v === null ? "—" : `${v > 0 ? "+" : ""}${brl(v)}`);
+  const linhasAno = anual.meses.map((m) => {
+    const ant = comp.porMes.find((x) => x.mes === m.mes);
+    const cls = m.sobra < -0.004 ? "neg" : m.sobra > 0.004 ? "pos" : "";
+    return `<div class="linha-sobra estatica">
+      <span class="ls-mes"><strong>${esc(rotuloMes(m.mes))}</strong><small>${m.vazio ? "sem lançamentos" : `Rendas ${brlCurto(m.rendas)} · Desp. ${brlCurto(m.despesas)}`}</small></span>
+      <span class="ls-dir"><b class="num">${brl(m.rendas)}</b><small>vs ${brl(ant.rendasAnterior)} em ${ano - 1}</small></span>
+      <span class="num ls-sobra ${cls}">${m.vazio ? "—" : sinalBRL(m.sobra)}</span>
+      <span class="num ls-acum">${m.vazio && m.acumulado === 0 ? "—" : brl(m.acumulado)}</span>
+    </div>`;
+  }).join("");
+  const maiores = r.maioresDespesas.map((d) => `<div class="linha"><div class="linha-info"><strong>${esc(d.descricao)}</strong><small>${esc(d.tipo || d.categoria || "")} · ${esc(rotuloMes(S.mes, true))}</small></div><span class="num">${brl(d.valor)}</span></div>`).join("");
+  return `
+  <div class="cabecalho-tela">
+    <div><h2>Relatórios</h2><p class="sub">Resumo de ${rotuloMes(S.mes)} e comparativo de ${ano} com ${ano - 1}</p></div>
+    <div class="acoes">
+      <button class="btn" data-acao="exportar-lancamentos-mes">CSV do mês</button>
+      <button class="btn" data-acao="exportar-lancamentos-ano">CSV do ano</button>
+      <button class="btn" data-acao="exportar-anual">CSV anual</button>
+      <button class="btn btn-primario" data-acao="imprimir-relatorio">Salvar em PDF</button>
+    </div>
+  </div>
+  <p class="dica">O PDF é gerado pela impressão do navegador: na janela de impressão, escolha “Salvar como PDF”. Os CSVs abrem direto no Excel, com separador “;” e decimal “,”.</p>
+  <div class="chips rolagem">${anos.map((a) => `<button class="chip ${Number(a) === ano ? "ativo" : ""}" data-acao="ano-relatorio" data-ano="${a}">${a}</button>`).join("")}</div>
+  <div class="kpis">
+    <div class="kpi"><span>Rendas em ${ano}</span><strong class="num">${brl(anual.totalRendas)}</strong><small>média ${brl(anual.mediaRendas)}/mês · ${anual.ativos} meses com dados</small></div>
+    <div class="kpi"><span>Despesas em ${ano}</span><strong class="num">${brl(anual.totalDespesas)}</strong><small>média ${brl(anual.mediaDespesas)}/mês</small></div>
+    <div class="kpi ${anual.totalSobra < 0 ? "negativo" : "positivo"}"><span>Sobra em ${ano}</span><strong class="num">${brl(anual.totalSobra)}</strong><small>${anual.mesesNoAzul} de ${anual.ativos} meses no azul · melhor ${anual.melhor ? rotuloMes(anual.melhor.mes, true) : "—"}</small></div>
+  </div>
+  <div id="sem-chart" class="aviso" hidden>Não foi possível carregar a biblioteca de gráficos (sem internet?). As tabelas abaixo continuam disponíveis.</div>
+  <div class="cartao"><div class="cartao-titulo"><h3>Rendas × despesas em ${ano}</h3><small>comparado com ${ano - 1} na tabela</small></div><div class="caixa-grafico alto"><canvas id="g-relatorio-ano"></canvas></div></div>
+  ${ev.length ? `<div class="cartao"><div class="cartao-titulo"><h3>Guardado nas metas</h3><small>acumulado · ${brl(ev[ev.length - 1].acumulado)}</small></div><div class="caixa-grafico"><canvas id="g-metas-evolucao"></canvas></div></div>` : ""}
+  <div class="grade-2">
+    <div class="cartao">
+      <div class="cartao-titulo"><h3>${rotuloMes(S.mes)}</h3><button class="link" data-acao="exportar-relatorio-mes">baixar CSV do mês</button></div>
+      <div class="kpis" style="margin:0 0 8px">
+        <div class="kpi"><span>Rendas</span><strong class="num">${brl(r.totalRendas)}</strong><small>vs mês anterior ${varMes(r.variacaoMesAnterior.rendas)} · vs ${ano - 1} ${varMes(r.variacaoAnoAnterior.rendas)}</small></div>
+        <div class="kpi"><span>Despesas</span><strong class="num">${brl(r.totalDespesas)}</strong><small>vs mês anterior ${varMes(r.variacaoMesAnterior.despesas)} · vs ${ano - 1} ${varMes(r.variacaoAnoAnterior.despesas)}</small></div>
+        <div class="kpi ${r.sobra < 0 ? "negativo" : "positivo"}"><span>Sobra</span><strong class="num">${brl(r.sobra)}</strong><small>vs mês anterior ${varMes(r.variacaoMesAnterior.sobra)} · vs ${ano - 1} ${varMes(r.variacaoAnoAnterior.sobra)}</small></div>
+      </div>
+      ${r.porCategoria.map((p) => `<div class="barra-cat"><div class="barra-topo"><span>${esc(p.nome)}</span><span class="num">${brl(p.real)} <small>/ ${brl(p.ideal)}</small></span></div><div class="trilho"><div class="preench ${p.ideal > 0 && p.real > p.ideal ? "estouro" : ""}" style="width:${p.ideal > 0 ? Math.min((p.real / p.ideal) * 100, 100) : 0}%"></div></div></div>`).join("")}
+    </div>
+    <div class="cartao">
+      <div class="cartao-titulo"><h3>Maiores despesas de ${rotuloMes(S.mes, true)}</h3></div>
+      ${maiores || vazio("Nenhuma despesa neste mês.")}
+      <div class="cartao-titulo" style="margin-top:12px"><h3>Por pessoa (cartão)</h3></div>
+      ${Object.entries(r.porPessoa).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<div class="linha"><div class="linha-info"><strong>${esc(p)}</strong></div><span class="num">${brl(v)}</span></div>`).join("") || vazio("Sem gastos no cartão.")}
+    </div>
+  </div>
+  <div class="cartao">
+    <div class="cartao-titulo"><h3>Mês a mês em ${ano}</h3><small>rendas do ano anterior entre parênteses na coluna do meio</small></div>
+    <div class="lista-sobras">
+      <div class="linha-sobra cab"><span>Mês</span><span>Rendas</span><span>Sobra</span><span>Acumulado</span></div>
+      ${linhasAno}
+    </div>
+    <p class="dica">Sobra = rendas − despesas, o mesmo cálculo do Resumo. O acumulado recomeça em janeiro de cada ano.</p>
+  </div>`;
+}
+
+// ---------- Acerto de contas ----------
+function telaAcerto() {
+  const dados = dadosApp(), A = aj();
+  const a = calcularAcerto(dados, A, S.mes, S.acertos);
+  const hist = historicoAcertos(dados, A, S.acertos).filter((h) => h.mes !== S.mes);
+  const [p1, p2] = a.pessoas;
+  const detalhe = (p) => {
+    const d = a.detalhe[p];
+    const partes = [`fixas ${brl(d.fixas)}`, `cartão próprio ${brl(d.cartaoProprio)}`, `Casal ${brl(d.casal)}`];
+    if (d.naoDetalhada) partes.push(`fatura não detalhada ${brl(d.naoDetalhada)}`);
+    return `<div class="linha"><div class="linha-info"><strong>${esc(p)}</strong><small>${partes.join(" · ")}</small></div><span class="num">${brl(a.gasto[p])}</span></div>`;
+  };
+  const frase = a.valor === 0
+    ? `Tudo certo em ${rotuloMes(S.mes)} — cada um gastou ${brl(a.parteJusta[p1])}, a metade do total de ${brl(a.total)}.`
+    : a.acertado
+      ? `${a.devedor} já acertou ${brl(a.valor)} com ${a.credor} em ${rotuloMes(S.mes)}.`
+      : `${a.devedor} gastou mais e deve ${brl(a.restante)} para ${a.credor}.`;
+  const registros = a.acertos.map((r) => `<div class="linha"><div class="linha-info"><strong>${esc(r.de)} → ${esc(r.para)}</strong><small>${r.criadoEm ? new Date(r.criadoEm).toLocaleDateString("pt-BR") : ""}</small></div><span class="num">${brl(r.valor)}</span><button class="link" data-acao="acerto-desfazer" data-id="${esc(r.id)}">desfazer</button></div>`).join("");
+  const linhasHist = hist.map((h) => `<div class="linha"><div class="linha-info"><strong>${esc(rotuloMes(h.mes))}</strong><small>${h.valor === 0 ? "empatado" : `${h.devedor} → ${h.credor} · ${brl(h.valor)}`}</small></div><span class="num" style="color:var(${h.acertado ? "--positivo" : "--negativo"})">${h.acertado ? "acertado" : `falta ${brl(h.restante)}`}</span><button class="link" data-acao="ir-mes" data-mes="${h.mes}">abrir mês</button></div>`).join("");
+  return `
+  <div class="cabecalho-tela">
+    <div><h2>Acerto de contas</h2><p class="sub">${esc(rotuloMes(S.mes))} · quem gastou mais, quem deve a quem</p></div>
+    ${!a.acertado && a.restante > 0 ? `<div class="acoes"><button class="btn btn-primario" data-acao="acerto-quitar">Marcar ${brl(a.restante)} como acertado</button></div>` : ""}
+  </div>
+  <div class="kpis">
+    <div class="kpi"><span>Total do mês</span><strong class="num">${brl(a.total)}</strong><small>fixas ${brl(a.fixas)} · cartões ${brl(a.cartoes)}</small></div>
+    <div class="kpi"><span>Parte justa de cada um</span><strong class="num">${brl(a.parteJusta[p1])}</strong><small>metade do total</small></div>
+    <div class="kpi ${a.acertado ? "positivo" : "negativo"}"><span>${a.acertado ? "Situação" : "A acertar"}</span><strong class="num">${a.acertado ? "Em dia" : brl(a.restante)}</strong><small>${esc(frase)}</small></div>
+  </div>
+  <div class="grade-2">
+    <div class="cartao">
+      <div class="cartao-titulo"><h3>Quem gastou o quê</h3><small>cartão próprio + metade do Casal, da fatura não detalhada e das fixas</small></div>
+      ${a.total > 0 ? `${detalhe(p1)}${detalhe(p2)}` : vazio("Nenhum gasto neste mês.")}
+      ${a.restoCentavo ? `<p class="dica">Resta 1 centavo sem acertar: a diferença entre os dois era ímpar, e meio centavo não existe.</p>` : ""}
+      <p class="dica">A regra é: cada um deveria ter gasto metade do total do mês. Quem gastou acima da metade deve a diferença para o outro — no cartão, o que é "Casal" divide meio a meio, e as fixas também, porque são da casa.</p>
+    </div>
+    <div class="cartao">
+      <div class="cartao-titulo"><h3>Acertos de ${rotuloMes(S.mes, true)}</h3></div>
+      ${registros || vazio(a.valor === 0 ? "Nada a acertar neste mês." : "Nenhum acerto registrado ainda.")}
+    </div>
+  </div>
+  ${hist.length ? `<div class="cartao"><div class="cartao-titulo"><h3>Meses anteriores</h3></div>${linhasHist}</div>` : ""}`;
+}
+
+async function desenharRelatorios() {
+  let Chart;
+  try { Chart = await carregarChart(); } catch { const a = $("#sem-chart"); if (a) a.hidden = false; return; }
+  if (S.aba !== "relatorios") return;
+  destruirGraficos();
+  const css = configurarChart(Chart);
+  const anual = resumoAnual(dadosApp(), aj(), S.anoRel);
+  const labels = anual.meses.map((m) => rotuloMes(m.mes, true));
+  const el = document.getElementById("g-relatorio-ano");
+  if (el) S.graficos.push(new Chart(el, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { type: "bar", label: "Rendas", data: anual.meses.map((m) => m.rendas), backgroundColor: "#2a9d8f", borderRadius: 4 },
+        { type: "bar", label: "Despesas", data: anual.meses.map((m) => m.despesas), backgroundColor: "#e07a3f", borderRadius: 4 },
+        { type: "line", label: "Sobra acumulada", data: anual.meses.map((m) => m.acumulado), borderColor: css.getPropertyValue("--texto").trim(), backgroundColor: css.getPropertyValue("--texto").trim(), tension: 0.3, pointRadius: 3 }
+      ]
+    },
+    options: { maintainAspectRatio: false, scales: { y: { ticks: { callback: (v) => brlCurto(v) } } }, plugins: { tooltip: { mode: "index", callbacks: { label: (ctx) => `${ctx.dataset.label}: ${brl(ctx.parsed.y)}` } } } }
+  }));
+  const ev = evolucaoMetas(S.metas, S.aportes, mesHoje());
+  const el2 = document.getElementById("g-metas-evolucao");
+  if (el2 && ev.length) S.graficos.push(new Chart(el2, {
+    type: "line",
+    data: { labels: ev.map((x) => rotuloMes(x.mes, true)), datasets: [{ label: "Guardado acumulado", data: ev.map((x) => x.acumulado), borderColor: "#1f6f5c", backgroundColor: "#1f6f5c", tension: 0.3, pointRadius: 3 }] },
+    options: { maintainAspectRatio: false, scales: { y: { ticks: { callback: (v) => brlCurto(v) } } }, plugins: { tooltip: { callbacks: { label: (ctx) => `Guardado: ${brl(ctx.parsed.y)}` } } } }
+  }));
+}
+
 // ---------- Gráficos ----------
 function telaGraficos() {
   const per = [[6, "6 meses"], [12, "12 meses"], [24, "24 meses"], [0, "Tudo"]];
@@ -702,6 +883,12 @@ function telaAjustes() {
     <label class="btn btn-primario arquivo">Escolher arquivo .xlsx<input type="file" id="arquivo-xlsx" accept=".xlsx,.xls,.ods" hidden></label>
   </div>
 
+  <div class="cartao">
+    <div class="cartao-titulo"><h3>Importar extrato do banco (OFX/CSV)</h3></div>
+    <p class="dica">Exporte o extrato no app do banco como <b>OFX</b> ou <b>CSV</b> e escolha o arquivo aqui. Despesas viram despesas avulsas (ou compras no cartão, se você escolher) e entradas viram salário. Lançamentos que já existem — mesma data, descrição e valor — são pulados.</p>
+    <label class="btn btn-primario arquivo">Escolher arquivo .ofx ou .csv<input type="file" id="arquivo-extrato" accept=".ofx,.csv,.txt" hidden></label>
+  </div>
+
   <div class="grade-2">${lista("cartoes", "Cartões")}${lista("tipos", "Tipos de gasto", "Usados nos gráficos. O app sugere o tipo pelo nome da compra.")}</div>
   <div class="cartao">
     <div class="cartao-titulo"><h3>Vencimento e limite dos cartões</h3></div>
@@ -731,8 +918,9 @@ function telaAjustes() {
 
   <div class="cartao">
     <div class="cartao-titulo"><h3>Backup</h3></div>
-    <p class="dica">Baixe uma cópia de tudo em JSON (bom para guardar de vez em quando) ou restaure um backup.</p>
+    <p class="dica">O app guarda sozinho uma cópia de tudo neste navegador (no máximo 1x por dia, ${esc(textoUltimoBackupAuto())}). Baixe uma cópia para guardar fora, ou restaure um backup — o arquivo é conferido antes, e se estiver corrompido o app avisa o que está errado em vez de restaurar pela metade.</p>
     <div class="acoes"><button class="btn" data-acao="exportar">Baixar backup</button>
+    <button class="btn" data-acao="exportar-auto">Baixar cópia automática</button>
     <label class="btn arquivo">Restaurar backup<input type="file" id="arquivo-backup" accept=".json" hidden></label></div>
   </div>
   <p class="rodape">Finanças do Casal · ${store.modo === "local" ? "modo local" : "sincronizado com Firebase"}</p>`;
@@ -867,8 +1055,11 @@ function formCartao(item) {
       await tentar(() => store.lote(ops), total > atual ? `Lançado em ${ops.length} meses` : "Compra lançada");
     } else {
       const alvo = d.todas && item.grupo ? S.cartoes.filter((x) => x.grupo === item.grupo && x.parcelaAtual >= item.parcelaAtual) : [item];
+      // Preserva o rateio em centavos: as próximas parcelas mantêm a
+      // diferença que tinham para a parcela editada (33,34 / 33,33...).
+      const novosValores = ajustarParcelasEditadas(valor, item.valor, alvo.map((x) => x.valor));
       // a observação vale só para a parcela que está sendo editada
-      await tentar(() => store.lote(alvo.map((x) => ({ tipo: "update", col: "cartoes", id: x.id, dados: x.id === item.id ? { ...base, valor, obs: d.obs.trim() } : { ...base, valor } }))), "Compra atualizada");
+      await tentar(() => store.lote(alvo.map((x, i) => ({ tipo: "update", col: "cartoes", id: x.id, dados: x.id === item.id ? { ...base, valor, obs: d.obs.trim() } : { ...base, valor: novosValores[i] } }))), "Compra atualizada");
     }
   }, ligarSugestaoTipo);
 }
@@ -956,7 +1147,7 @@ function formRenda(item, tipoNovo) {
   const i = item || { pessoa: tipo === "receber" ? "Casal" : A.pessoas[0], recebido: false };
   const receber = tipo === "receber";
   const html = `<h2>${receber ? "A receber de alguém" : "Salário / entrada"}</h2>
-  <label class="campo"><span>${receber ? "Do quê / de quem" : "Descrição"}</span><input name="descricao" required value="${esc(i.descricao || "")}" placeholder="${receber ? "ex.: combustível viagem (Sara, Joana)" : "ex.: Salário Igor"}" autocomplete="off"></label>
+  <label class="campo"><span>${receber ? "Do quê / de quem" : "Descrição"}</span><input name="descricao" required value="${esc(i.descricao || "")}" placeholder="${receber ? "ex.: combustível viagem (Sara, Joana)" : "ex.: Salário JP"}" autocomplete="off"></label>
   <label class="campo"><span>Valor</span><input name="valor" inputmode="decimal" required value="${valorBR(i.valor)}" placeholder="0,00"></label>
   ${receber ? `<label class="check-linha"><input type="checkbox" name="recebido" ${i.recebido ? "checked" : ""}> Já recebi</label>`
     : `<label class="campo"><span>De quem</span><select name="pessoa">${opcoes(A.pessoas, i.pessoa)}</select></label>`}
@@ -1120,9 +1311,60 @@ async function importarXlsx(arquivo) {
   });
 }
 
+async function importarExtrato(arquivo) {
+  toast("Lendo extrato…");
+  const { formato, transacoes } = parseExtrato(await arquivo.text());
+  if (!transacoes.length) return toast("Nenhum lançamento encontrado neste arquivo (esperado OFX ou CSV com data, descrição e valor).");
+  const existentes = [...S.despesas, ...S.cartoes, ...S.rendas];
+  const novas = filtrarJaExistentes(transacoes, existentes);
+  const jaExistiam = transacoes.length - novas.length;
+  if (!novas.length) return toast("Tudo já estava importado.");
+  const A = aj();
+  const totDesp = novas.filter((x) => x.tipo === "despesa").reduce((s, x) => s + x.valor, 0);
+  const totRec = novas.filter((x) => x.tipo === "receita").reduce((s, x) => s + x.valor, 0);
+  const html = `<h2>Importar extrato (${formato})</h2>
+  <p>Encontrei <b>${novas.length} lançamentos novos</b>${jaExistiam ? ` (${jaExistiam} já existiam e serão pulados)` : ""}: ${novas.filter((x) => x.tipo === "despesa").length} despesas (${brl(totDesp)}) e ${novas.filter((x) => x.tipo === "receita").length} entradas (${brl(totRec)}).</p>
+  <div class="segmentado" role="radiogroup" aria-label="Destino das despesas">
+    <label><input type="radio" name="destino" value="avulsa" checked><span><b>Despesa avulsa</b><small>fora do cartão</small></span></label>
+    <label><input type="radio" name="destino" value="cartao"><span><b>Compra no cartão</b><small>à vista</small></span></label>
+  </div>
+  <label class="campo"><span>Cartão (se escolher compra no cartão)</span><select name="cartao">${opcoes(A.cartoes, A.cartoes[0])}</select></label>
+  <p class="dica">Despesas avulsas entram na categoria Essencial (Casa, Mercado, Transporte, Saúde) ou Estilo de vida. Desmarque o que não quiser importar.</p>
+  <div class="lista-extrato">${novas.map((x, i) => `<label class="linha-extrato"><input type="checkbox" name="incluir" value="${i}" checked><span>${x.data.slice(8)}/${x.data.slice(5, 7)} · ${esc(x.descricao)}</span><span class="num">${x.tipo === "despesa" ? "−" : "+"}${brl(x.valor)}</span></label>`).join("")}</div>
+  <div class="modal-acoes"><span></span><div><button class="btn" value="cancelar" formnovalidate>Cancelar</button><button class="btn btn-primario" value="salvar">Importar</button></div></div>`;
+  abrirModal(html, async (_, __, form) => {
+    const destino = form.querySelector('[name="destino"]:checked')?.value || "avulsa";
+    const cartao = form.querySelector('[name="cartao"]')?.value || A.cartoes[0];
+    const indices = [...form.querySelectorAll('[name="incluir"]:checked')].map((el) => Number(el.value));
+    if (!indices.length) { toast("Nada selecionado"); return false; }
+    const catEssencial = A.categorias.find((c) => c.nome === "Essencial")?.nome || A.categorias[0].nome;
+    const catEstilo = A.categorias.find((c) => c.nome === "Estilo de vida")?.nome || catEssencial;
+    const ops = [];
+    for (const i of indices) {
+      const x = novas[i];
+      if (x.tipo === "receita") {
+        ops.push({ tipo: "add", col: "rendas", dados: { mes: x.mes, tipo: "salario", descricao: x.descricao, valor: x.valor, pessoa: "Casal", recebido: true, origem: "extrato" } });
+      } else if (destino === "cartao") {
+        ops.push({ tipo: "add", col: "cartoes", dados: { mes: x.mes, descricao: x.descricao, cartao, valor: x.valor, parcelaAtual: 1, parcelaTotal: 1, quem: "Casal", tipo: x.tipoGasto, grupo: null, origem: "extrato" } });
+      } else {
+        const categoria = ["Casa", "Mercado", "Transporte", "Saúde"].includes(x.tipoGasto) ? catEssencial : catEstilo;
+        ops.push({ tipo: "add", col: "despesas", dados: { mes: x.mes, descricao: x.descricao, valor: x.valor, status: "Pendente", categoria, tipo: x.tipoGasto, recorrente: false, origem: "extrato" } });
+      }
+    }
+    await tentar(() => store.lote(ops), `${ops.length} lançamentos importados`);
+  });
+}
+
+function baixarCsv(nome, csv) {
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nome;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 function exportarBackup() {
-  const dados = { versao: 2, exportadoEm: new Date().toISOString(), ajustes: S.ajustes };
-  COLECOES.forEach((col) => (dados[col] = S[col]));
+  const dados = montarBackup({ ajustes: S.ajustes, ...Object.fromEntries(COLECOES.map((c) => [c, S[c]])) });
   const blob = new Blob([JSON.stringify(dados, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -1130,16 +1372,55 @@ function exportarBackup() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+function baixarBackupAutomatico() {
+  const b = lerBackupAutomatico(localStorage);
+  if (!b) return toast("Ainda não há cópia automática guardada");
+  const blob = new Blob([JSON.stringify(b, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `financas-casal-auto-${String(b.exportadoEm || "").slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast("Cópia automática baixada");
+}
 async function restaurarBackup(arquivo) {
   let dados;
-  try { dados = JSON.parse(await arquivo.text()); } catch { return toast("Arquivo de backup inválido"); }
-  const total = COLECOES.reduce((s, c) => s + (dados[c]?.length || 0), 0);
+  try { dados = JSON.parse(await arquivo.text()); } catch { return toast("Arquivo de backup inválido: não consegui ler o JSON. Confira se o arquivo não foi alterado."); }
+  const v = validarBackup(dados);
+  if (!v.ok) return toast("Backup inválido: " + v.erros.slice(0, 2).join(" "));
+  const total = contarItensBackup(dados);
   if (!confirm(`Restaurar ${total} lançamentos deste backup? Itens com o mesmo identificador serão sobrescritos.`)) return;
   const ops = [];
   for (const col of COLECOES) {
-    (dados[col] || []).forEach(({ id, ...resto }) => ops.push({ tipo: "add", col, id, dados: resto }));
+    (dados[col] || []).forEach(({ id, ...resto }) => ops.push({ tipo: "add", col, id, dados: migrarItem(resto) }));
   }
-  await tentar(async () => { await store.lote(ops); if (dados.ajustes) await store.salvarAjustes(dados.ajustes); }, "Backup restaurado");
+  await tentar(async () => { await store.lote(ops); if (dados.ajustes) await store.salvarAjustes(migrarAjustes(dados.ajustes)); }, "Backup restaurado");
+}
+
+// ---------------------------------------------------------------------
+// Backup automático (neste navegador, sem sair do aparelho)
+// ---------------------------------------------------------------------
+// Ao abrir o app e sempre que os dados mudam, guarda uma cópia completa em
+// JSON no localStorage — no máximo 1x por dia, mantendo as 3 cópias mais
+// recentes. É um "plano B" se o Firebase ficar fora do ar ou alguém apagar
+// algo sem querer: a cópia pode ser baixada e restaurada em Ajustes → Backup.
+// O botão manual de exportação continua existindo (é o backup para guardar fora).
+let backupTimer = null;
+function fazerBackupAutomatico() {
+  try {
+    salvarBackupAutomatico(localStorage, { ajustes: S.ajustes, ...Object.fromEntries(COLECOES.map((c) => [c, S[c]])) });
+  } catch (e) { console.error("backup automático", e); }
+}
+function agendarBackupAutomatico() {
+  // espera os dados assentarem (vários snapshots chegam juntos ao abrir)
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(fazerBackupAutomatico, 8000);
+}
+function textoUltimoBackupAuto() {
+  const iso = (() => { try { return localStorage.getItem(CHAVE_BACKUP_AUTO_DATA); } catch { return null; } })();
+  if (!iso) return "ainda não há cópia automática";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "ainda não há cópia automática" : `última cópia automática: ${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 // =====================================================================
@@ -1277,7 +1558,21 @@ document.addEventListener("click", async (e) => {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       return;
     }
+    case "ano-relatorio": S.anoRel = Number(el.dataset.ano); return render();
+    case "exportar-relatorio-mes": baixarCsv(`relatorio-${S.mes}.csv`, csvResumoMensal(resumoMensal(dadosApp(), aj(), S.mes))); return toast("CSV do mês baixado");
+    case "exportar-lancamentos-mes": baixarCsv(`lancamentos-${S.mes}.csv`, csvLancamentos(listarLancamentos(dadosApp(), S.mes, S.mes))); return toast("CSV do mês baixado");
+    case "exportar-lancamentos-ano": baixarCsv(`lancamentos-${S.anoRel}.csv`, csvLancamentos(listarLancamentos(dadosApp(), `${S.anoRel}-01`, `${S.anoRel}-12`))); return toast("CSV do ano baixado");
+    case "exportar-anual": baixarCsv(`relatorio-anual-${S.anoRel}.csv`, csvAnual(resumoAnual(dadosApp(), aj(), S.anoRel))); return toast("CSV anual baixado");
+    case "imprimir-relatorio": window.print(); return;
+    case "ir-mes": if (el.dataset.mes) mudarMes(el.dataset.mes); return;
+    case "acerto-quitar": {
+      const a = calcularAcerto(dadosApp(), aj(), S.mes, S.acertos);
+      if (a.acertado || a.restante <= 0) return toast("Nada a acertar neste mês");
+      return tentar(() => store.adicionar("acertos", { mes: S.mes, de: a.devedor, para: a.credor, valor: a.restante }), "Acerto registrado");
+    }
+    case "acerto-desfazer": return tentar(() => store.remover("acertos", el.dataset.id), "Acerto desfeito");
     case "exportar": return exportarBackup();
+    case "exportar-auto": return baixarBackupAutomatico();
     case "alternar-menu": {
       const oculto = !$("#app").classList.contains("menu-oculto");
       aplicarMenu(oculto);
@@ -1288,6 +1583,9 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+document.addEventListener("input", (e) => {
+  if (e.target.id === "busca") { S.busca = e.target.value; aplicarBusca(); }
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.id?.startsWith("add-")) {
     e.preventDefault();
@@ -1301,6 +1599,7 @@ document.addEventListener("change", (e) => {
     tentar(() => salvarAjustes({ coresCartoes: cores }), "Cor salva");
   }
   if (e.target.id === "arquivo-xlsx" && e.target.files[0]) { importarXlsx(e.target.files[0]); e.target.value = ""; }
+  if (e.target.id === "arquivo-extrato" && e.target.files[0]) { importarExtrato(e.target.files[0]); e.target.value = ""; }
   if (e.target.id === "arquivo-backup" && e.target.files[0]) { restaurarBackup(e.target.files[0]); e.target.value = ""; }
 });
 $("#modal").addEventListener("click", (e) => { if (e.target === modal()) modal().close(); });
@@ -1324,8 +1623,9 @@ $("#tela").addEventListener("touchend", (e) => {
 let cancelar = [];
 function ligarDados() {
   cancelar.forEach((f) => f());
-  cancelar = COLECOES.map((col) => store.observar(col, (itens) => { S[col] = itens; agendarRender(); }));
-  cancelar.push(store.observarAjustes((a) => { S.ajustes = a; agendarRender(); }));
+  cancelar = COLECOES.map((col) => store.observar(col, (itens) => { S[col] = (itens || []).map(migrarItem); agendarRender(); agendarBackupAutomatico(); }));
+  cancelar.push(store.observarAjustes((a) => { S.ajustes = migrarAjustes(a); agendarRender(); agendarBackupAutomatico(); }));
+  agendarBackupAutomatico(); // ao abrir: guarda uma cópia recente quando os dados chegarem (respeita o intervalo de 1 dia)
 }
 let renderPendente = false;
 function agendarRender() {
