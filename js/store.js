@@ -3,7 +3,7 @@
 import { firebaseConfig, EMAILS_PERMITIDOS, CASA_ID } from "./config.js";
 
 const FB_VER = "10.12.2";
-const COLECOES = ["despesas", "cartoes", "rendas", "faturas", "metas", "aportes", "acertos"];
+const COLECOES = ["despesas", "cartoes", "rendas", "faturas", "metas", "aportes", "acertos", "patrimonio"];
 
 export const firebaseConfigurado = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 

@@ -9,6 +9,10 @@ import { lerPlanilha, adivinharTipo, semAcento, dinheiro } from "./importer.js";
 import { parseExtrato, filtrarJaExistentes } from "./extrato.js";
 import { resumoMensal, resumoAnual, compararAnos, evolucaoMetas, listarLancamentos, csvLancamentos, csvResumoMensal, csvAnual } from "./relatorios.js";
 import { calcularAcerto, historicoAcertos } from "./acerto.js";
+import { atalhosFrequentes, ultimoLancamento } from "./atalhos.js";
+import { calcularFluxo } from "./fluxo.js";
+import { fotoValida, lerArquivoComoDataUrl, comprimirFoto } from "./comprovante.js";
+import { TIPOS_CONTA, totalPatrimonio, totaisPorTipo, registrarValor, evolucaoPatrimonio } from "./patrimonio.js";
 import { montarBackup, validarBackup, contarItensBackup, salvarBackupAutomatico, lerBackupAutomatico, CHAVE_BACKUP_AUTO_DATA } from "./backup.js";
 import { migrarItem, migrarAjustes } from "./migracao.js";
 
@@ -18,7 +22,7 @@ import { migrarItem, migrarAjustes } from "./migracao.js";
 const S = {
   usuario: null,
   ajustes: null,
-  despesas: [], cartoes: [], rendas: [], faturas: [], metas: [], aportes: [], acertos: [],
+  despesas: [], cartoes: [], rendas: [], faturas: [], metas: [], aportes: [], acertos: [], patrimonio: [],
   mes: localStorage.getItem("fc_mes") || mesHoje(),
   aba: "resumo",
   filtroCartao: "todos",
@@ -55,6 +59,16 @@ const ABAS = [
   { id: "ajustes", nome: "Ajustes", lateral: true, icone: '<path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>' }
 ];
 
+// Navegação: 4 abas principais na barra inferior; o resto vive na folha "Mais".
+const ABAS_PRINCIPAIS = ["resumo", "despesas", "rendas", "sobras"];
+const ABAS_MAIS = ["graficos", "relatorios", "acerto", "ajustes"];
+const DESCRICAO_ABA = {
+  graficos: "por tipo, por pessoa, por mês",
+  relatorios: "comparativos e exportação",
+  acerto: "quem deve a quem no mês",
+  ajustes: "cartões, categorias, Pix e backup"
+};
+
 const CORES = ["#b85c6e", "#8b6fd8", "#e08a5a", "#c9a227", "#7a9a72", "#7a9cc6", "#c96f4a", "#9c5b7a", "#d9a441", "#a87b8a", "#6f8f7a", "#b08a5a", "#8a6f9c", "#d98a94"];
 
 // =====================================================================
@@ -82,7 +96,8 @@ function aj() {
     tipos: a.tipos?.length ? a.tipos : PADRAO.tipos,
     categoriaFaturas: a.categoriaFaturas || "Estilo de vida",
     coresCartoes: a.coresCartoes || {},
-    configCartoes: a.configCartoes || {}
+    configCartoes: a.configCartoes || {},
+    chavePix: a.chavePix || {}
   };
 }
 async function salvarAjustes(parcial) {
@@ -118,7 +133,9 @@ function svgIcone(path) { return `<svg viewBox="0 0 24 24" width="22" height="22
 function renderNav() {
   const item = (a) => `<button class="nav-item ${S.aba === a.id ? "ativo" : ""}" data-acao="ir" data-aba="${a.id}" ${S.aba === a.id ? 'aria-current="page"' : ""}>${svgIcone(a.icone)}<span>${a.nome}</span></button>`;
   $("#nav").innerHTML = ABAS.map(item).join("");
-  $("#nav-inferior").innerHTML = ABAS.filter((a) => !a.lateral).map(item).join("");
+  const emMais = ABAS_MAIS.includes(S.aba);
+  $("#nav-inferior").innerHTML = ABAS.filter((a) => ABAS_PRINCIPAIS.includes(a.id)).map(item).join("")
+    + `<button class="nav-item ${emMais ? "ativo" : ""}" data-acao="mais" ${emMais ? 'aria-current="page"' : ""}>${svgIcone('<path d="M6 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm8 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm8 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/>')}<span>Mais</span></button>`;
   const u = S.usuario;
   $("#usuario-lateral").innerHTML = u ? `${u.foto ? `<img src="${esc(u.foto)}" alt="" referrerpolicy="no-referrer">` : ""}<div><strong>${esc(u.nome)}</strong><small>${esc(u.email || "dados neste navegador")}</small></div>` : "";
 }
@@ -133,6 +150,25 @@ function renderTopo() {
   else { st.textContent = online ? "Sincronizado" : "Offline · salvo no aparelho"; st.className = "status-sync " + (online ? "ok" : "off"); }
 }
 
+// Painel vivo: a sobra conta de zero até o valor quando o mês muda (ou na
+// primeira abertura). Não anima a cada toque, para não distrair.
+let mesAnimado = null;
+function animarSobra() {
+  const el = document.getElementById("sobra-animada");
+  if (!el || mesAnimado === S.mes) return;
+  mesAnimado = S.mes;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const alvo = Number(el.dataset.valor || 0);
+  const inicio = performance.now();
+  const passo = (agora) => {
+    const p = Math.min((agora - inicio) / 800, 1);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = brl(alvo * e);
+    if (p < 1) requestAnimationFrame(passo);
+  };
+  requestAnimationFrame(passo);
+}
+
 function render() {
   if (!S.usuario) return;
   destruirGraficos();
@@ -144,6 +180,7 @@ function render() {
   tela.innerHTML = (telas[S.aba] || telaResumo)(c);
   if (S.busca) aplicarBusca();
   if (S.aba === "graficos") desenharGraficos();
+  if (S.aba === "resumo") animarSobra();
   if (S.aba === "sobras") desenharSobras();
   if (S.aba === "relatorios") desenharRelatorios();
 }
@@ -183,7 +220,14 @@ function telaResumo(c) {
   // vencimentos: data de cada fatura, aviso de atraso e uso do limite
   const V = calcularVencimentos(dadosApp(), A, S.mes, hojeISO());
   const venc = Object.fromEntries(V.itens.map((i) => [i.nome, i]));
-  const avisoVenc = V.urgentes.length ? `<div class="aviso aviso-venc"><strong>${V.urgentes.some((u) => u.situacao === "atrasada") ? "Fatura atrasada" : "Fatura vencendo"}</strong><ul>${V.urgentes.map((u) => `<li><b>${esc(u.nome)}</b> ${textoVencimento(u)} · ${brl(u.total)}</li>`).join("")}</ul></div>` : "";
+  // Painel vivo: faturas urgentes e tetos num só cartão de atenção
+  const itensAtencao = [
+    ...V.urgentes.map((u) => `<li><b>${esc(u.nome)}</b> ${textoVencimento(u)} · ${brl(u.total)}</li>`),
+    ...c.alertasTeto.map((q) => `<li><b>${esc(q.nome)}</b>: ${q.alerta === "estouro" ? `passou do teto em ${brl(subtrair(q.real, q.teto))}` : `${Math.round(q.usoTeto * 100)}% do teto (${brl(q.real)} de ${brl(q.teto)})`}</li>`),
+  ];
+  const atencao = itensAtencao.length
+    ? `<div class="atencao-vivo"><div class="rotulo">Precisa de atenção agora</div><ul>${itensAtencao.join("")}</ul></div>`
+    : `<div class="atencao-vivo tudo-em-dia"><div class="rotulo">Tudo em dia</div><p>Nenhuma fatura atrasada e nenhum teto estourado neste mês.</p></div>`;
   const limites = calcularLimites(dadosApp(), A, hojeISO());
   const cartaoLimites = limites.length ? `<div class="cartao"><div class="cartao-titulo"><h3>Limite dos cartões</h3><small>faturas em aberto + parcelas futuras</small></div>${limites.map((l) => `<div class="barra-cat">
       <div class="barra-topo"><span>${esc(l.nome)}</span><span class="num">${brl(l.comprometido)} <small>/ ${brl(l.limite)}</small></span></div>
@@ -191,16 +235,35 @@ function telaResumo(c) {
       <div class="linha-teto ${l.nivel === "ok" ? "" : l.nivel}"><span>Disponível ${brl(l.disponivel)}</span><span>${Math.round(l.pct * 100)}% usado${l.melhorDia ? ` · melhor dia de compra: ${l.melhorDia}` : ""}</span></div>
     </div>`).join("")}</div>` : "";
 
-  const barras = c.porCategoria.map((p) => {
-    const pct = p.ideal > 0 ? (p.real / p.ideal) * 100 : 0;
-    const estouro = p.ideal > 0 && p.real > p.ideal;
-    return `<div class="barra-cat">
-      <div class="barra-topo"><span>${esc(p.nome)} <small>${p.pct ? `ideal ${p.pct}%` : ""}</small></span><span class="num">${brl(p.real)} <small>/ ${brl(p.ideal)}</small></span></div>
-      <div class="trilho"><div class="preench ${estouro ? "estouro" : ""}" style="width:${Math.min(pct, 100)}%"></div></div>
-      ${p.teto ? `<div class="linha-teto ${p.alerta}"><span>Teto ${brl(p.teto)}</span><span>${Math.round(p.usoTeto * 100)}% usado${p.alerta === "estouro" ? ` · passou ${brl(subtrair(p.real, p.teto))}` : ""}</span></div>` : ""}
+  // Fluxo do dinheiro: a renda entra em cima, se divide nas categorias e o que sobra desce.
+  const fluxo = calcularFluxo(c);
+  const corBloco = (i) => CORES[i % CORES.length];
+  const barraFluxo = fluxo.segmentos.length
+    ? `<div class="barra-fluxo">${fluxo.segmentos.map((s, i) => `<i style="width:${(s.pct * 100).toFixed(1)}%;background:${i < fluxo.blocos.length ? corBloco(i) : "var(--positivo)"}"></i>`).join("")}</div>`
+    : "";
+  const blocosFluxo = fluxo.blocos.map((b, i) => {
+    const pctRenda = fluxo.renda > 0 ? `${Math.round(b.pctRenda * 100)}% da renda` : "sem renda no mês";
+    const pctIdeal = b.pctIdeal === null ? "sem ideal" : b.estouro ? "acima do ideal" : `${Math.round(b.pctIdeal * 100)}% do ideal`;
+    return `<div class="bloco-fluxo ${b.estouro ? "alerta" : ""}" data-acao="ir-categoria" data-categoria="${esc(b.nome)}">
+      <span class="cor" style="background:${corBloco(i)}"></span>
+      <div class="linha-info"><strong>${esc(b.nome)}</strong><small>${pctRenda} · ${pctIdeal}</small></div>
+      <span class="num">${brl(b.real)}<small>ideal ${brl(b.ideal)}</small></span>
     </div>`;
   }).join("");
-  const avisoTeto = c.alertasTeto.length ? `<div class="aviso aviso-teto"><strong>Atenção aos tetos de ${esc(rotuloMes(S.mes))}</strong><ul>${c.alertasTeto.map((p) => `<li><b>${esc(p.nome)}</b>: ${p.alerta === "estouro" ? `passou do teto em ${brl(subtrair(p.real, p.teto))}` : `${Math.round(p.usoTeto * 100)}% do teto (${brl(p.real)} de ${brl(p.teto)})`}</li>`).join("")}</ul></div>` : "";
+  const sobraFluxo = fluxo.sobra > 0 ? `<div class="seta-fluxo" aria-hidden="true">↓</div>
+    <div class="bloco-fluxo sobra" data-acao="ir" data-aba="sobras">
+      <span class="cor" style="background:var(--positivo)"></span>
+      <div class="linha-info"><strong>Sobra do mês</strong><small>${fluxo.renda > 0 ? `${Math.round((fluxo.sobra / fluxo.renda) * 100)}% da renda · ` : ""}vai para as metas e a reserva</small></div>
+      <span class="num">${brl(fluxo.sobra)}</span>
+    </div>` : "";
+  const fluxoHtml = `<div class="cartao fluxo">
+    <div class="cartao-titulo"><h3>O fluxo do mês</h3><small>toque numa categoria para ver as despesas</small></div>
+    <div class="origem-fluxo"><span>Rendas do mês</span><strong class="num">${brl(fluxo.renda)}</strong></div>
+    <div class="seta-fluxo" aria-hidden="true">↓</div>
+    ${barraFluxo}
+    ${blocosFluxo || vazio("Sem dados")}
+    ${sobraFluxo}
+  </div>`;
 
   const tipos = Object.entries(c.porTipo).sort((a, b) => b[1] - a[1]);
   const maxTipo = tipos[0]?.[1] || 1;
@@ -213,8 +276,27 @@ function telaResumo(c) {
       ${iconeCartao(f.nome)}<div class="linha-info" data-acao="ir-cartao" data-cartao="${esc(f.nome)}"><strong>${esc(f.nome)}</strong><small>${f.itens.length} ${f.itens.length === 1 ? "item" : "itens"}${venc[f.nome]?.vencimento ? ` · <span class="venc ${venc[f.nome].situacao}">${textoVencimento(venc[f.nome])}</span>` : ""}</small></div>
       <span class="num">${brl(f.total)}</span>${chipStatus(f.status, "status-fatura", f.nome)}</div>`).join("");
 
+  // Próximo passo: fatura atrasada > fatura vencendo > teto estourado > a receber
+  const primeiraAtrasada = V.urgentes.find((u) => u.situacao === "atrasada");
+  const proximaFatura = V.urgentes[0];
+  const tetoEstourado = c.alertasTeto.find((q) => q.alerta === "estouro");
+  const passo = primeiraAtrasada
+    ? { titulo: `Quitar a fatura ${primeiraAtrasada.nome}`, detalhe: `${brl(primeiraAtrasada.total)} · ${textoVencimento(primeiraAtrasada)}`, acao: "ir-cartao", cartao: primeiraAtrasada.nome, botao: "Ver fatura" }
+    : proximaFatura
+    ? { titulo: `Pagar a fatura ${proximaFatura.nome}`, detalhe: `${brl(proximaFatura.total)} · ${textoVencimento(proximaFatura)}`, acao: "ir-cartao", cartao: proximaFatura.nome, botao: "Ver fatura" }
+    : tetoEstourado
+    ? { titulo: `Rever os gastos de ${tetoEstourado.nome}`, detalhe: `passou do teto em ${brl(subtrair(tetoEstourado.real, tetoEstourado.teto))}`, acao: "ir", aba: "despesas", botao: "Ver despesas" }
+    : null;
   const pendFixas = c.fixas.filter((d) => d.status === "Pendente");
   const pendRec = c.receber.filter((r) => !r.recebido);
+  const passoFinal = passo || (pendRec[0]
+    ? { titulo: `Receber ${pendRec[0].descricao}`, detalhe: `${brl(pendRec[0].valor)} a receber`, acao: "ir", aba: "rendas", botao: "Ver rendas" }
+    : null);
+  const passoHtml = passoFinal ? `<div class="passo-vivo">
+    <span class="num">1</span>
+    <div><b>${esc(passoFinal.titulo)}</b><small>${esc(passoFinal.detalhe)}</small></div>
+    <button class="btn btn-primario" data-acao="${passoFinal.acao}" ${passoFinal.cartao ? `data-cartao="${esc(passoFinal.cartao)}"` : `data-aba="${passoFinal.aba}"`}>${passoFinal.botao}</button>
+  </div>` : "";
   const temDados = c.fixas.length || c.itens.length || c.salarios.length || c.receber.length || c.faturas.length;
 
   const anterior = somaMes(S.mes, -1);
@@ -228,16 +310,18 @@ function telaResumo(c) {
 
   return `
   ${comecar}
-  ${avisoVenc}
-  ${avisoTeto}
+  <div class="cabecalho-tela vivo"><div><span class="etiqueta-vivo">Resumo · ${esc(rotuloMes(S.mes))}</span><h2>Olá, JP e Duda</h2><p class="sub">${esc(rotuloMes(S.mes))} em um olhar</p></div></div>
+  ${atencao}
   <div class="kpis">
     <div class="kpi"><span>Rendas</span><strong class="num">${brl(c.totalRendas)}</strong><small>${c.receberPendente ? `${brl(c.receberPendente)} ainda a receber` : "&nbsp;"}</small></div>
     <div class="kpi"><span>Despesas</span><strong class="num">${brl(c.totalDespesas)}</strong><small>Contas ${brlCurto(c.totalFixas)} · Cartões ${brlCurto(c.totalCartoes)}</small></div>
-    <div class="kpi ${c.sobra < 0 ? "negativo" : "positivo"}"><span>${c.sobra < 0 ? "Faltou" : "Sobra"}</span><strong class="num">${brl(Math.abs(c.sobra))}</strong><small>${c.totalRendas ? Math.round((c.sobra / c.totalRendas) * 100) + "% da renda" : "&nbsp;"}</small></div>
+    <div class="kpi ${c.sobra < 0 ? "negativo" : "positivo"}"><span>${c.sobra < 0 ? "Faltou" : "Sobra"}</span><strong class="num" id="sobra-animada" data-valor="${Math.abs(c.sobra)}">${brl(Math.abs(c.sobra))}</strong><small>${c.totalRendas ? Math.round((c.sobra / c.totalRendas) * 100) + "% da renda" : "&nbsp;"}</small></div>
   </div>
+  ${passoHtml}
 
+  <span class="etiqueta-vivo">Para onde foi o dinheiro</span>
   <div class="grade-2">
-    <div class="cartao"><div class="cartao-titulo"><h3>Real × ideal por categoria</h3><small>faturas contam em "${esc(A.categoriaFaturas)}"</small></div>${barras || vazio("Sem dados")}</div>
+    ${fluxoHtml}
     <div class="cartao"><div class="cartao-titulo"><h3>Por tipo de gasto</h3><button class="link" data-acao="ir" data-aba="graficos">ver gráficos</button></div>${listaTipos || vazio("Nenhum gasto lançado")}</div>
   </div>
 
@@ -304,13 +388,13 @@ function telaDespesas(c) {
     if (!itens.length && !extra) return "";
     const totalGrupo = soma(itens) + (extra ? c.totalCartoes : 0);
     const parteGrupo = c.totalDespesas ? Math.round((totalGrupo / c.totalDespesas) * 100) : 0;
-    return `<div class="cartao grupo-categoria">
+    return `<div class="cartao grupo-categoria" data-categoria="${esc(cat)}">
       <div class="cartao-titulo"><h3>${esc(cat || "Sem categoria")}</h3><span class="num">${brl(totalGrupo)}</span></div>
       <div class="trilho fino" title="${parteGrupo}% do mês"><div class="preench" style="width:${parteGrupo}%"></div></div>
       <p class="parte-grupo">${parteGrupo}% das despesas do mês</p>
       ${itens.map((d) => `<div class="linha">
         ${chipStatus(d.status, "status-fixa", d.id)}
-        <div class="linha-info" data-acao="editar-fixa" data-id="${d.id}"><strong>${esc(d.descricao)}</strong><small>${esc(d.tipo || "")}${d.parcelas ? ` · parcela ${esc(d.parcelas)}` : ""}</small>${linhaObs(d.obs)}</div>
+        <div class="linha-info" data-acao="editar-fixa" data-id="${d.id}"><strong>${esc(d.descricao)}${d.foto ? ` <span class="tem-foto" title="Com comprovante">📷</span>` : ""}</strong><small>${esc(d.tipo || "")}${d.parcelas ? ` · parcela ${esc(d.parcelas)}` : ""}</small>${linhaObs(d.obs)}</div>
         <button class="tag-fixa ${ehFixa(d) ? "on" : ""}" data-acao="toggle-fixa" data-id="${d.id}" title="${ehFixa(d) ? "Fixa: repete todo mês. Toque para tornar avulsa" : "Avulsa: só este mês. Toque para tornar fixa"}">${ehFixa(d) ? "Fixa" : "Avulsa"}</button>
         <span class="num">${brl(d.valor)}</span></div>`).join("")}
       ${extra}
@@ -341,7 +425,7 @@ function telaDespesas(c) {
   </div>
   <div class="chips rolagem">${chipF("todas", "Todas", c.totalDespesas)}${chipF("fixas", "Fixas", totFixas)}${chipF("avulsas", "Avulsas", totAvulsas)}${chipF("cartoes", "Cartões", c.totalCartoes)}</div>
   ${campoBusca("Buscar por descrição, tipo, categoria ou cartão…")}
-  ${filtro !== "cartoes" ? `<p class="dica"><b>Fixa</b> repete todo mês (entra no "copiar fixas"); <b>avulsa</b> é só deste mês. Toque na etiqueta para trocar, e no status para alternar <b>Pendente → Pago → Reservado</b>.</p>
+  ${filtro !== "cartoes" ? `<p class="dica"><b>Fixa</b> repete todo mês (entra no "copiar fixas"); <b>avulsa</b> é só deste mês. Toque na etiqueta para trocar, e no status para alternar <b>Pendente → Pago → Reservado</b>. Segure um lançamento para editar.</p>
   ${contas}` : ""}
   ${filtro === "todas" || filtro === "cartoes" ? secaoCartoes(c, filtro === "cartoes") : ""}`;
 }
@@ -367,7 +451,7 @@ function secaoCartoes(c, sozinha) {
         <button class="link" data-acao="editar-fatura" data-cartao="${esc(f.nome)}">${f.informado != null ? "editar valor da fatura" : "informar valor da fatura"}</button>
       </div>
       ${f.itens.map((i) => `<div class="linha">
-        <div class="linha-info" data-acao="editar-cartao" data-id="${i.id}"><strong>${esc(i.descricao)}</strong>
+        <div class="linha-info" data-acao="editar-cartao" data-id="${i.id}"><strong>${esc(i.descricao)}${i.foto ? ` <span class="tem-foto" title="Com comprovante">📷</span>` : ""}</strong>
           <small>${(i.parcelaTotal || 1) > 1 ? `<span class="parc">${i.parcelaAtual}/${i.parcelaTotal}</span> ` : ""}${esc(i.tipo || "")} · ${esc(i.quem || "Casal")}</small>${linhaObs(i.obs)}</div>
         <span class="num">${brl(i.valor)}</span></div>`).join("") || `<p class="sub">Sem itens detalhados.</p>`}
     </div>`;
@@ -396,6 +480,7 @@ function telaRendas(c) {
     </div>
   </div>
   ${campoBusca("Buscar por descrição ou pessoa…")}
+  <p class="dica">Segure um lançamento para editar.</p>
   <div class="cartao resumo-despesas">
     <div class="resumo-despesas-topo">
       <div><span>Total do mês</span><strong class="num">${brl(c.totalRendas)}</strong></div>
@@ -424,7 +509,7 @@ function telaRendas(c) {
 // ---------- Sobras: histórico, próximos meses e metas ----------
 const sinalBRL = (v) => (v > 0.004 ? "+" : "") + brl(v);
 const num1 = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-const SUBS_SOBRAS = [["historico", "Histórico"], ["projecao", "Próximos meses"], ["metas", "Metas"]];
+const SUBS_SOBRAS = [["historico", "Histórico"], ["projecao", "Próximos meses"], ["metas", "Metas"], ["patrimonio", "Patrimônio"]];
 const dadosApp = () => ({ despesas: S.despesas, cartoes: S.cartoes, rendas: S.rendas, faturas: S.faturas, metas: S.metas, aportes: S.aportes });
 
 function telaSobras() {
@@ -432,10 +517,11 @@ function telaSobras() {
   const subtitulo = {
     historico: `Soma do que sobrou ao final de cada mês · até ${rotuloMes(mesHoje())}`,
     projecao: "O que já está comprometido e a sobra estimada",
-    metas: "Para onde vai a sobra: reserva e objetivos"
+    metas: "Para onde vai a sobra: reserva e objetivos",
+    patrimonio: "O que vocês já juntaram: contas e investimentos"
   }[sub];
   const abas = `<div class="chips rolagem">${SUBS_SOBRAS.map(([id, nome]) => `<button class="chip ${sub === id ? "ativo" : ""}" data-acao="sub-sobras" data-sub="${id}">${nome}</button>`).join("")}</div>`;
-  const corpo = sub === "projecao" ? corpoProjecao() : sub === "metas" ? corpoMetas() : corpoHistorico();
+  const corpo = sub === "projecao" ? corpoProjecao() : sub === "metas" ? corpoMetas() : sub === "patrimonio" ? corpoPatrimonio() : corpoHistorico();
   return `<div class="cabecalho-tela"><div><h2>Sobras</h2><p class="sub">${subtitulo}</p></div></div>${abas}${corpo}`;
 }
 
@@ -578,10 +664,84 @@ function corpoMetas() {
     </div>`;
   };
 
+  const gruposPessoa = ["JP", "Duda", "Casal"]
+    .map((pessoa) => [pessoa, M.itens.filter((m) => (m.pessoa || "Casal") === pessoa)])
+    .filter(([, lista]) => lista.length);
+  const avatarPessoa = (pessoa) => `<span class="avatar-pessoa" style="background:${pessoa === "Duda" ? "var(--reservado-fundo)" : "var(--marca-suave)"};color:${pessoa === "Duda" ? "var(--reservado)" : "var(--marca-forte)"}">${esc(String(pessoa).slice(0, 2).toUpperCase())}</span>`;
+  const metasHtml = gruposPessoa.map(([pessoa, lista]) => `<h3 class="titulo-grupo">${pessoa === "Casal" ? "Do casal" : avatarPessoa(pessoa) + " " + esc(pessoa)}</h3>${lista.map(cartaoMeta).join("")}`).join("");
   return `${kpis}
-  ${M.itens.map(cartaoMeta).join("")}
+  ${metasHtml}
   <div class="acoes"><button class="btn" data-acao="nova-meta" data-tipo="meta">Nova meta</button>${reserva ? "" : `<button class="btn" data-acao="nova-meta" data-tipo="reserva">Criar reserva de emergência</button>`}</div>
   <p class="dica">"Guardei" registra quanto você realmente separou. Se o dinheiro já estava no orçamento (categoria Guardado), marque essa origem e ele não é descontado da sobra.</p>`;
+}
+
+// --- Patrimônio: contas e investimentos, total, divisão e evolução
+function corpoPatrimonio() {
+  const contas = S.patrimonio || [];
+  if (!contas.length) {
+    return `<div class="cartao destaque-vazio">
+      <h3>Comecem o patrimônio</h3>
+      <p>Cadastrem as contas e os investimentos com o valor atual — conta corrente, poupança, Tesouro, CDB… O app mostra o total do casal e guarda a evolução mês a mês, para vocês verem o patrimônio crescer com as sobras.</p>
+      <div class="acoes"><button class="btn btn-primario" data-acao="nova-conta">Adicionar conta ou investimento</button></div>
+    </div>`;
+  }
+  const hoje = mesHoje();
+  const total = totalPatrimonio(contas);
+  const ev = evolucaoPatrimonio(contas, hoje);
+  const variacao = ev.length >= 2 ? ev[ev.length - 1].total - ev[ev.length - 2].total : null;
+  const sobraMes = calcMes(hoje).sobra;
+  const porTipo = totaisPorTipo(contas);
+  const ultimos = ev.slice(-6);
+  const maxEv = Math.max(...ultimos.map((e) => e.total), 1);
+  const barras = ultimos.map((e) => `<div class="col-evolucao"><b>${brlCurto(e.total)}</b><i style="height:${Math.max(4, (e.total / maxEv) * 100)}%"></i><span>${rotuloMes(e.mes, true)}</span></div>`).join("");
+  const coresTipo = { Conta: "#b85c6e", Investimento: "#8b6fd8", Reserva: "#7a9a72" };
+  const faixas = TIPOS_CONTA.filter((tipo) => (porTipo[tipo] || 0) > 0);
+  const barraDivisao = `<div class="barra-fluxo">${faixas.map((tipo) => `<i style="width:${((porTipo[tipo] / total) * 100).toFixed(1)}%;background:${coresTipo[tipo]}"></i>`).join("")}</div>`;
+  // A reserva liga com a meta de reserva: mostra o alvo e o quanto já foi guardado nela.
+  const dados = dadosApp(), A = aj();
+  const base = mediaEssencial(dados, A, hoje);
+  const reserva = calcularMetas(S.metas, S.aportes, base, hoje).itens.find((m) => m.tipo === "reserva");
+  const iconeTipo = { Conta: "🏦", Investimento: "📈", Reserva: "🛟" };
+  const dataAtualizacao = (c) => c.atualizadoEm ? `${c.atualizadoEm.slice(8)}/${c.atualizadoEm.slice(5, 7)}` : "sem data";
+  return `
+  <div class="patrimonio-hero">
+    <span>Patrimônio do casal</span>
+    <strong class="num">${brl(total)}</strong>
+    <small>${variacao === null ? "primeiro mês registrado" : `${variacao >= 0 ? "+" : "−"} ${brl(Math.abs(variacao))} desde ${rotuloMes(somaMes(hoje, -1), true)}`}</small>
+  </div>
+  <div class="cartao"><div class="cartao-titulo"><h3>Evolução</h3><small>total no fim de cada mês</small></div>
+    <div class="evolucao">${barras}</div>
+    <p class="dica">Sobra de ${rotuloMes(hoje)}: <b>${brl(sobraMes)}</b> — ao guardar a sobra numa conta, o patrimônio cresce aqui.</p>
+  </div>
+  <div class="cartao"><div class="cartao-titulo"><h3>Onde está o dinheiro</h3></div>
+    ${barraDivisao}
+    ${faixas.map((tipo) => `<div class="linha"><span class="ponto" style="background:${coresTipo[tipo]}"></span><div class="linha-info"><strong>${tipo === "Conta" ? "Contas" : tipo === "Investimento" ? "Investimentos" : "Reserva de emergência"}</strong><small>${tipo === "Reserva" && reserva ? `meta de reserva: ${brl(reserva.guardado)} de ${brl(reserva.alvo)}` : `${Math.round((porTipo[tipo] / total) * 100)}% do patrimônio`}</small></div><span class="num">${brl(porTipo[tipo])}</span></div>`).join("")}
+  </div>
+  <div class="cartao"><div class="cartao-titulo"><h3>Contas e investimentos</h3></div>
+    ${contas.map((c) => `<div class="linha"><span class="conta-icone">${iconeTipo[c.tipo] || "🏦"}</span><div class="linha-info" data-acao="editar-conta" data-id="${esc(c.id)}"><strong>${esc(c.nome)}</strong><small>${esc(c.tipo)} · atualizado em ${dataAtualizacao(c)}</small></div><span class="num">${brl(c.valor)}</span></div>`).join("")}
+    <div class="acoes"><button class="btn btn-primario" data-acao="nova-conta">+ Adicionar conta ou investimento</button></div>
+  </div>`;
+}
+
+function formConta(item) {
+  const i = item || { tipo: "Conta" };
+  const html = `<h2>${item ? "Editar conta" : "Nova conta ou investimento"}</h2>
+  <label class="campo"><span>Nome</span><input name="nome" required value="${esc(i.nome || "")}" placeholder="ex.: Conta corrente Itaú, Tesouro Direto" autocomplete="off"></label>
+  <label class="campo"><span>Tipo</span><select name="tipo">${opcoes(TIPOS_CONTA, i.tipo || "Conta")}</select></label>
+  <label class="campo"><span>Valor atual</span><input name="valor" inputmode="decimal" required value="${valorBR(i.valor)}" placeholder="0,00"></label>
+  <p class="dica">Ao salvar, o valor deste mês fica registrado — é assim que a evolução mês a mês é montada.</p>
+  ${rodapeModal(Boolean(item))}`;
+  abrirModal(html, async (d, botao, form) => {
+    if (botao === "excluir") {
+      if (!confirm(`Excluir "${item.nome}" e seu histórico?`)) return false;
+      return tentar(() => store.remover("patrimonio", item.id), "Excluída");
+    }
+    if (!d.nome.trim()) { toast("Dê um nome"); return false; }
+    const valor = lerValor(form); if (valor === null) return false;
+    const conta = { ...registrarValor(item, { nome: d.nome.trim(), tipo: d.tipo, valor }, mesHoje()), atualizadoEm: hojeISO() };
+    if (item) await tentar(() => store.atualizar("patrimonio", item.id, conta), "Atualizada");
+    else await tentar(() => store.adicionar("patrimonio", conta), "Adicionada");
+  });
 }
 
 async function desenharSobras() {
@@ -712,7 +872,7 @@ function telaAcerto() {
   return `
   <div class="cabecalho-tela">
     <div><h2>Acerto de contas</h2><p class="sub">${esc(rotuloMes(S.mes))} · quem gastou mais, quem deve a quem</p></div>
-    ${!a.acertado && a.restante > 0 ? `<div class="acoes"><button class="btn btn-primario" data-acao="acerto-quitar">Marcar ${brl(a.restante)} como acertado</button></div>` : ""}
+    ${!a.acertado && a.restante > 0 ? `<div class="acoes">${A.chavePix?.[a.credor] ? `<button class="btn" data-acao="copiar-pix" data-pessoa="${esc(a.credor)}">Copiar chave Pix de ${esc(a.credor)}</button>` : ""}<button class="btn btn-primario" data-acao="acerto-quitar">Marcar ${brl(a.restante)} como acertado</button></div>` : ""}
   </div>
   <div class="kpis">
     <div class="kpi"><span>Total do mês</span><strong class="num">${brl(a.total)}</strong><small>fixas ${brl(a.fixas)} · cartões ${brl(a.cartoes)}</small></div>
@@ -946,6 +1106,13 @@ function telaAjustes() {
     <button class="btn" data-acao="exportar-auto">Baixar cópia automática</button>
     <label class="btn arquivo">Restaurar backup<input type="file" id="arquivo-backup" accept=".json" hidden></label></div>
   </div>
+  <div class="cartao">
+    <div class="cartao-titulo"><h3>Chave Pix</h3><span class="pill">para o Acerto</span></div>
+    <p class="dica">Quando alguém dever ao outro no Acerto, aparece um botão para copiar a chave Pix daqui. Deixe em branco quem não quiser usar.</p>
+    <label class="campo"><span>Chave Pix de JP</span><input type="text" id="pix-JP" value="${esc(A.chavePix?.JP || "")}" placeholder="CPF, e-mail, telefone ou aleatória" autocomplete="off"></label>
+    <label class="campo"><span>Chave Pix de Duda</span><input type="text" id="pix-Duda" value="${esc(A.chavePix?.Duda || "")}" placeholder="CPF, e-mail, telefone ou aleatória" autocomplete="off"></label>
+    <div class="acoes"><button class="btn btn-primario" data-acao="salvar-pix">Salvar chaves Pix</button></div>
+  </div>
   <p class="rodape">Finanças do Casal · ${store.modo === "local" ? "modo local" : "sincronizado com Firebase"}</p>`;
 }
 
@@ -982,6 +1149,70 @@ function lerValor(form, nome = "valor") {
   if (v === null) { toast("Informe um valor válido"); form.querySelector(`[name=${nome}]`).focus(); return null; }
   return v;
 }
+// ---------- Comprovante ----------
+function campoFoto(item) {
+  return `<div class="campo-foto">
+    ${item?.foto ? `<a href="${esc(item.foto)}" target="_blank" rel="noopener"><img class="foto-preview" src="${esc(item.foto)}" alt="Comprovante"></a>` : ""}
+    <div class="acoes-foto">
+      <label class="btn btn-foto">${item?.foto ? "Trocar comprovante" : "Adicionar comprovante"}<input type="file" name="foto" accept="image/*" hidden></label>
+      ${item?.foto ? `<button type="button" class="btn" data-foto-remover>Remover</button>` : ""}
+    </div>
+  </div>`;
+}
+function ligarFoto(form) {
+  const removerFoto = (e) => {
+    form.dataset.fotoRemovida = "1";
+    const inputFoto = form.querySelector('[name="foto"]');
+    if (inputFoto) inputFoto.value = "";
+    form.querySelector(".campo-foto a")?.remove();
+    e.currentTarget.remove();
+    const rotulo = form.querySelector(".btn-foto");
+    if (rotulo) rotulo.childNodes[0].textContent = "Adicionar comprovante";
+  };
+  const input = form.querySelector('[name="foto"]');
+  input?.addEventListener("change", () => {
+    const arquivo = input.files?.[0];
+    if (!arquivo) return;
+    form.dataset.fotoRemovida = "";
+    let img = form.querySelector(".foto-preview");
+    if (!img) {
+      img = document.createElement("img");
+      img.className = "foto-preview";
+      img.alt = "Comprovante";
+      const link = document.createElement("a");
+      link.target = "_blank"; link.rel = "noopener";
+      link.appendChild(img);
+      form.querySelector(".campo-foto")?.prepend(link);
+    }
+    img.src = URL.createObjectURL(arquivo);
+    img.closest("a").href = img.src;
+    if (!form.querySelector("[data-foto-remover]")) {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn"; btn.dataset.fotoRemover = "";
+      btn.textContent = "Remover";
+      btn.addEventListener("click", removerFoto);
+      form.querySelector(".acoes-foto")?.appendChild(btn);
+    }
+  });
+  form.querySelector("[data-foto-remover]")?.addEventListener("click", removerFoto);
+}
+// Devolve a foto a salvar: nova (compactada), a atual, null (removida) ou
+// false para abortar o salvamento sem fechar o formulário.
+async function fotoDoForm(form, atual) {
+  if (form.dataset.fotoRemovida === "1") return null;
+  const arquivo = form.querySelector('[name="foto"]')?.files?.[0];
+  if (!arquivo || !arquivo.size) return atual || null;
+  try {
+    const compacta = await comprimirFoto(await lerArquivoComoDataUrl(arquivo));
+    if (!fotoValida(compacta)) { toast("Foto muito grande — tente uma foto menor"); return false; }
+    return compacta;
+  } catch (e) {
+    console.error(e);
+    toast("Não consegui processar a foto");
+    return false;
+  }
+}
+
 // Sugere o tipo pela descrição enquanto a pessoa não escolher manualmente
 function ligarSugestaoTipo(form) {
   const desc = form.querySelector("[name=descricao]");
@@ -996,8 +1227,42 @@ function ligarSugestaoTipo(form) {
   });
 }
 
+// Ação rápida: os lançamentos mais repetidos e o último, prontos para
+// abrir o formulário já preenchido. A lista é recalculada a cada abertura.
+let atalhosAbertos = [];
+function htmlAtalhos() {
+  const dados = dadosApp();
+  const ultimo = ultimoLancamento(dados);
+  const lista = atalhosFrequentes(dados, 3).filter((a) => !(ultimo && a.kind === ultimo.kind && a.descricao === ultimo.descricao && (a.cartao || "") === (ultimo.cartao || "")));
+  atalhosAbertos = [...(ultimo ? [{ ...ultimo, repetir: true }] : []), ...lista];
+  if (!atalhosAbertos.length) return "";
+  const botao = (a, i) => `<button class="atalho ${a.repetir ? "repetir" : ""}" value="atalho-${i}" formnovalidate>
+    <span class="icone">${a.repetir ? "↻" : esc(String(a.descricao || "?").slice(0, 1).toUpperCase())}</span>
+    <span><b>${a.repetir ? "Repetir último lançamento" : esc(a.descricao)}</b><small>${a.repetir ? `${esc(a.descricao)} · ${esc(a.cartao || a.categoria || "")}` : `${esc(a.cartao || a.categoria || "")}${a.vezes > 1 ? ` · ${a.vezes} vezes` : ""}`}</small></span>
+    <span class="valor">${brl(a.valor)}</span></button>`;
+  return `<div class="rapido">${atalhosAbertos.map(botao).join("")}</div><div class="divisor">ou lançar do zero</div>`;
+}
+function abrirAtalho(a) {
+  if (!a) return;
+  if (a.kind === "cartao") return formCartao({ descricao: a.descricao, valor: a.valor, cartao: a.cartao, tipo: a.tipo || "Outros", quem: a.quem || "Casal", parcelaAtual: 1, parcelaTotal: 1 });
+  return formFixa({ descricao: a.descricao, valor: a.valor, categoria: a.categoria, tipo: a.tipo || "Outros", status: "Pago", recorrente: a.kind === "fixa" }, a.kind === "fixa");
+}
+
+// Folha "Mais": Gráficos, Relatórios, Acerto e Ajustes fora da barra inferior.
+function abrirMais() {
+  const html = `<h2>Mais</h2>
+  <div class="escolhas">${ABAS.filter((a) => ABAS_MAIS.includes(a.id)).map((a) => `<button class="escolha" value="${a.id}" formnovalidate><b>${a.nome}</b><small>${DESCRICAO_ABA[a.id]}</small></button>`).join("")}</div>
+  <div class="modal-acoes"><span></span><button class="btn" value="cancelar" formnovalidate>Cancelar</button></div>`;
+  abrirModal(html, (_, v) => {
+    modal().close();
+    setTimeout(() => { if (v && v !== "cancelar") irPara(v); }, 50);
+    return false;
+  });
+}
+
 function escolherNovo() {
   const html = `<h2>Novo lançamento</h2>
+  ${htmlAtalhos()}
   <div class="escolhas">
     <button class="escolha" value="cartao" formnovalidate><b>Compra no cartão</b><small>à vista ou parcelada</small></button>
     <button class="escolha" value="fixa" formnovalidate><b>Despesa fixa</b><small>aluguel, água, empréstimo…</small></button>
@@ -1009,6 +1274,7 @@ function escolherNovo() {
   abrirModal(html, (_, v) => {
     modal().close();
     setTimeout(() => {
+      if (v?.startsWith("atalho-")) return abrirAtalho(atalhosAbertos[Number(v.slice(7))]);
       if (v === "cartao") formCartao();
       else if (v === "fixa") formFixa(null, true);
       else if (v === "avulsa") formFixa(null, false);
@@ -1020,6 +1286,7 @@ function escolherNovo() {
 
 function escolherDespesa() {
   const html = `<h2>Nova despesa</h2>
+  ${htmlAtalhos()}
   <div class="escolhas">
     <button class="escolha" value="cartao" formnovalidate><b>Compra no cartão</b><small>à vista ou parcelada</small></button>
     <button class="escolha" value="avulsa" formnovalidate><b>Despesa avulsa</b><small>só deste mês, fora do cartão</small></button>
@@ -1028,7 +1295,7 @@ function escolherDespesa() {
   <div class="modal-acoes"><span></span><button class="btn" value="cancelar" formnovalidate>Cancelar</button></div>`;
   abrirModal(html, (_, v) => {
     modal().close();
-    setTimeout(() => { if (v === "cartao") formCartao(); else if (v === "fixa") formFixa(null, true); else if (v === "avulsa") formFixa(null, false); }, 50);
+    setTimeout(() => { if (v?.startsWith("atalho-")) return abrirAtalho(atalhosAbertos[Number(v.slice(7))]); if (v === "cartao") formCartao(); else if (v === "fixa") formFixa(null, true); else if (v === "avulsa") formFixa(null, false); }, 50);
     return false;
   });
 }
@@ -1036,7 +1303,7 @@ function escolherDespesa() {
 // ---------- Compra no cartão ----------
 function formCartao(item) {
   const A = aj();
-  const novoItem = !item;
+  const novoItem = !item?.id; // modelo de atalho (sem id) também é novo
   const i = item || { cartao: S.filtroCartao !== "todos" ? S.filtroCartao : A.cartoes[0], quem: "Casal", tipo: "Outros", parcelaAtual: 1, parcelaTotal: 1 };
   const temGrupo = item?.grupo && S.cartoes.filter((x) => x.grupo === item.grupo).length > 1;
   const html = `<h2>${novoItem ? "Compra no cartão" : "Editar compra"}</h2>
@@ -1056,6 +1323,7 @@ function formCartao(item) {
     <label class="campo"><span>Quem</span><select name="quem">${opcoes(A.pessoas, i.quem)}</select></label>
   </div>
   ${campoObs(i.obs)}
+  ${campoFoto(item)}
   ${temGrupo ? `<label class="check-linha"><input type="checkbox" name="todas" checked> Aplicar nas próximas parcelas também (nome, cartão, tipo, quem e valor)</label>` : ""}
   ${rodapeModal(!novoItem)}`;
 
@@ -1063,7 +1331,8 @@ function formCartao(item) {
     if (botao === "excluir") return excluirCartao(item);
     if (!d.descricao.trim()) { toast("Diga o que foi a compra"); return false; }
     let valor = lerValor(form); if (valor === null) return false;
-    const base = { descricao: d.descricao.trim(), cartao: d.cartao, tipo: d.tipo, quem: d.quem };
+    const foto = await fotoDoForm(form, item?.foto); if (foto === false) return false;
+    const base = { descricao: d.descricao.trim(), cartao: d.cartao, tipo: d.tipo, quem: d.quem, foto };
     if (novoItem) {
       const total = Math.max(1, parseInt(d.parcelaTotal, 10) || 1);
       const atual = Math.min(total, Math.max(1, parseInt(d.parcelaAtual, 10) || 1));
@@ -1084,7 +1353,7 @@ function formCartao(item) {
       // a observação vale só para a parcela que está sendo editada
       await tentar(() => store.lote(alvo.map((x, i) => ({ tipo: "update", col: "cartoes", id: x.id, dados: x.id === item.id ? { ...base, valor, obs: d.obs.trim() } : { ...base, valor: novosValores[i] } }))), "Compra atualizada");
     }
-  }, ligarSugestaoTipo);
+  }, (form) => { ligarSugestaoTipo(form); ligarFoto(form); });
 }
 
 function excluirCartao(item) {
@@ -1122,7 +1391,7 @@ function formFatura(nome) {
 // ---------- Despesa fixa ----------
 function formFixa(item, fixaInicial = true) {
   const A = aj();
-  const novoItem = !item;
+  const novoItem = !item?.id; // modelo de atalho (sem id) também é novo
   const catAvulsa = A.categorias.find((c) => c.nome === "Estilo de vida")?.nome || A.categorias[0].nome;
   const i = item || (fixaInicial
     ? { categoria: A.categorias[0].nome, status: "Pendente", tipo: "Casa", recorrente: true }
@@ -1144,6 +1413,7 @@ function formFixa(item, fixaInicial = true) {
   </div>
   <label class="campo campo-parcelas" ${i.recorrente === false ? "hidden" : ""}><span>Parcelas (opcional, ex.: 10/60)</span><input name="parcelas" value="${esc(i.parcelas || "")}" placeholder="—"></label>
   ${campoObs(i.obs)}
+  ${campoFoto(item)}
   ${rodapeModal(!novoItem)}`;
   abrirModal(html, async (d, botao, form) => {
     if (botao === "excluir") {
@@ -1152,11 +1422,13 @@ function formFixa(item, fixaInicial = true) {
     }
     if (!d.descricao.trim()) { toast("Dê um nome à despesa"); return false; }
     const valor = lerValor(form); if (valor === null) return false;
-    const dados = { descricao: d.descricao.trim(), valor, status: d.status, categoria: d.categoria, tipo: d.tipo, parcelas: d.parcelas.trim(), recorrente: d.frequencia !== "avulsa", obs: d.obs.trim() };
+    const foto = await fotoDoForm(form, item?.foto); if (foto === false) return false;
+    const dados = { descricao: d.descricao.trim(), valor, status: d.status, categoria: d.categoria, tipo: d.tipo, parcelas: d.parcelas.trim(), recorrente: d.frequencia !== "avulsa", obs: d.obs.trim(), foto };
     if (novoItem) await tentar(() => store.adicionar("despesas", { ...dados, mes: S.mes }), "Despesa adicionada");
     else await tentar(() => store.atualizar("despesas", item.id, dados), "Despesa atualizada");
   }, (form) => {
     ligarSugestaoTipo(form);
+    ligarFoto(form);
     form.querySelectorAll("[name=frequencia]").forEach((r) => r.addEventListener("change", () => {
       form.querySelector(".campo-parcelas").hidden = form.querySelector("[name=frequencia]:checked").value === "avulsa";
     }));
@@ -1200,6 +1472,7 @@ function formMeta(item, tipoInicial = "meta") {
     <label><input type="radio" name="tipo" value="meta" ${i.tipo !== "reserva" ? "checked" : ""}><span><b>Objetivo</b><small>valor e prazo</small></span></label>
   </div>
   <label class="campo"><span>Nome</span><input name="nome" required value="${esc(i.nome || "")}" placeholder="ex.: viagem, entrada do apê" autocomplete="off"></label>
+  <label class="campo"><span>De quem</span><select name="pessoa">${opcoes(["JP", "Duda", "Casal"], i.pessoa || "Casal")}</select></label>
   <label class="campo campo-reserva" ${i.tipo === "reserva" ? "" : "hidden"}><span>Quantos meses de despesas essenciais cobrir</span><input name="meses" type="number" min="1" max="36" value="${esc(i.meses || 6)}" inputmode="numeric"></label>
   <label class="campo campo-objetivo" ${i.tipo === "reserva" ? "hidden" : ""}><span>Quanto quer juntar</span><input name="alvo" inputmode="decimal" value="${valorBR(i.alvo)}" placeholder="0,00"></label>
   <label class="campo"><span>Prazo (opcional)</span><input name="prazo" type="month" value="${esc(i.prazo || "")}"></label>
@@ -1213,12 +1486,13 @@ function formMeta(item, tipoInicial = "meta") {
     if (!d.nome.trim()) { toast("Dê um nome à meta"); return false; }
     const reserva = d.tipo === "reserva";
     let dados;
+    const pessoa = d.pessoa || "Casal";
     if (reserva) {
-      dados = { tipo: "reserva", nome: d.nome.trim(), meses: Math.min(36, Math.max(1, parseInt(d.meses, 10) || 6)), alvo: null, prazo: d.prazo || "" };
+      dados = { tipo: "reserva", nome: d.nome.trim(), meses: Math.min(36, Math.max(1, parseInt(d.meses, 10) || 6)), alvo: null, prazo: d.prazo || "", pessoa };
     } else {
       const alvo = lerValor(form, "alvo"); if (alvo === null) return false;
       if (alvo <= 0) { toast("O valor da meta precisa ser maior que zero"); return false; }
-      dados = { tipo: "meta", nome: d.nome.trim(), alvo, meses: null, prazo: d.prazo || "" };
+      dados = { tipo: "meta", nome: d.nome.trim(), alvo, meses: null, prazo: d.prazo || "", pessoa };
     }
     if (item) await tentar(() => store.atualizar("metas", item.id, dados), "Meta atualizada");
     else await tentar(() => store.adicionar("metas", dados), "Meta criada");
@@ -1464,12 +1738,25 @@ function mudarMes(novo) {
 const ciclo = { Pendente: "Pago", Pago: "Reservado", Reservado: "Pendente" };
 
 document.addEventListener("click", async (e) => {
+  if (Date.now() < toqueLongoIgnorarAte) return; // clique do dedo ao soltar depois de um toque longo
   const el = e.target.closest("[data-acao]");
   if (!el || el.closest("#modal-form")) return;
   const { acao, id } = el.dataset;
   const c = () => calcMes(S.mes);
   switch (acao) {
     case "ir": return irPara(el.dataset.aba);
+    case "mais": return abrirMais();
+    case "nova-conta": return formConta(null);
+    case "editar-conta": { const cta = S.patrimonio.find((x) => x.id === el.dataset.id); return cta && formConta(cta); }
+    case "ir-categoria": {
+      const cat = el.dataset.categoria;
+      S.aba = "despesas";
+      history.replaceState(null, "", "#despesas");
+      render();
+      window.scrollTo({ top: 0 });
+      document.querySelector(`#tela .grupo-categoria[data-categoria="${CSS.escape(cat)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     case "mes-anterior": return mudarMes(somaMes(S.mes, -1));
     case "mes-proximo": return mudarMes(somaMes(S.mes, 1));
     case "novo":
@@ -1594,6 +1881,27 @@ document.addEventListener("click", async (e) => {
       return tentar(() => store.adicionar("acertos", { mes: S.mes, de: a.devedor, para: a.credor, valor: a.restante }), "Acerto registrado");
     }
     case "acerto-desfazer": return tentar(() => store.remover("acertos", el.dataset.id), "Acerto desfeito");
+    case "salvar-pix": {
+      const chavePix = { JP: document.getElementById("pix-JP")?.value.trim() || "", Duda: document.getElementById("pix-Duda")?.value.trim() || "" };
+      return tentar(() => salvarAjustes({ chavePix }), "Chaves Pix salvas");
+    }
+    case "copiar-pix": {
+      const pessoa = el.dataset.pessoa;
+      const chave = aj().chavePix?.[pessoa];
+      if (!chave) return toast(`Cadastre a chave Pix de ${pessoa} em Ajustes`);
+      try {
+        await navigator.clipboard.writeText(chave);
+        return toast(`Chave Pix de ${pessoa} copiada`);
+      } catch {
+        const area = document.createElement("textarea");
+        area.value = chave;
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        return toast(ok ? `Chave Pix de ${pessoa} copiada` : "Não consegui copiar — copie em Ajustes");
+      }
+    }
     case "exportar": return exportarBackup();
     case "exportar-auto": return baixarBackupAutomatico();
     case "alternar-menu": {
@@ -1625,10 +1933,44 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "arquivo-extrato" && e.target.files[0]) { importarExtrato(e.target.files[0]); e.target.value = ""; }
   if (e.target.id === "arquivo-backup" && e.target.files[0]) { restaurarBackup(e.target.files[0]); e.target.value = ""; }
 });
-$("#modal").addEventListener("click", (e) => { if (e.target === modal()) modal().close(); });
+$("#modal").addEventListener("click", (e) => { if (Date.now() < toqueLongoIgnorarAte) return; if (e.target === modal()) modal().close(); });
 window.addEventListener("hashchange", () => { const a = location.hash.slice(1); if (a && abaValida(a) !== S.aba) irPara(a); });
 window.addEventListener("online", renderTopo);
 window.addEventListener("offline", renderTopo);
+
+// Toque longo (segurar) abre a edição do lançamento — o mesmo formulário
+// do toque simples. O clique que o dedo gera ao soltar é ignorado por 400ms,
+// senão ele cairia no fundo do modal que acabou de abrir e o fecharia.
+let timerToqueLongo = null, linhaToqueLongo = null, toqueLongoIgnorarAte = 0, toqueLongoX = 0, toqueLongoY = 0;
+function cancelarToqueLongo() {
+  clearTimeout(timerToqueLongo);
+  timerToqueLongo = null;
+  linhaToqueLongo?.classList.remove("pressionando");
+  linhaToqueLongo = null;
+}
+$("#tela").addEventListener("pointerdown", (e) => {
+  if (e.button !== undefined && e.button !== 0) return; // botão direito não conta
+  const alvo = e.target.closest?.('.linha-info[data-acao^="editar-"]');
+  if (!alvo) return; // status, etiqueta e cartões não abrem edição com toque longo
+  toqueLongoX = e.clientX;
+  toqueLongoY = e.clientY;
+  linhaToqueLongo = alvo.closest(".linha");
+  linhaToqueLongo?.classList.add("pressionando");
+  timerToqueLongo = setTimeout(() => {
+    timerToqueLongo = null;
+    linhaToqueLongo?.classList.remove("pressionando");
+    linhaToqueLongo = null;
+    alvo.click(); // abre o formulário pelo mesmo caminho do toque simples
+    toqueLongoIgnorarAte = Date.now() + 400;
+    navigator.vibrate?.(15);
+  }, 550);
+});
+$("#tela").addEventListener("pointermove", (e) => {
+  if (!timerToqueLongo) return;
+  if (Math.hypot(e.clientX - toqueLongoX, e.clientY - toqueLongoY) > 12) cancelarToqueLongo(); // deslizou: é rolagem
+});
+$("#tela").addEventListener("pointerup", cancelarToqueLongo);
+$("#tela").addEventListener("pointercancel", cancelarToqueLongo);
 
 // Swipe lateral troca de mês no celular (fora de listas roláveis horizontais)
 let toqueX = null, toqueY = null;

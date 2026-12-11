@@ -26,6 +26,7 @@ export function migrarItem(item) {
   if (out.cartao) out.cartao = migrarCartao(out.cartao);
   if (out.quem) out.quem = migrarPessoa(out.quem);
   if (out.pessoa) out.pessoa = migrarPessoa(out.pessoa);
+  if ((out.tipo === "meta" || out.tipo === "reserva") && !out.pessoa) out.pessoa = "Casal";
   return out;
 }
 
@@ -36,5 +37,6 @@ export function migrarAjustes(a) {
   if (out.coresCartoes) out.coresCartoes = Object.fromEntries(Object.entries(out.coresCartoes).map(([k, v]) => [migrarCartao(k), v]));
   if (out.configCartoes) out.configCartoes = Object.fromEntries(Object.entries(out.configCartoes).map(([k, v]) => [migrarCartao(k), v]));
   if (Array.isArray(out.pessoas)) out.pessoas = out.pessoas.map(migrarPessoa);
+  if (!out.chavePix || typeof out.chavePix !== "object") out.chavePix = {};
   return out;
 }
