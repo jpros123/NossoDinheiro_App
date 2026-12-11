@@ -1,7 +1,23 @@
 rules_version = '2';
 
-// Só os dois e-mails abaixo podem ler e escrever (os mesmos de js/config.js).
-// Copie este arquivo inteiro e publique em Firebase → Firestore Database → Regras.
+// Regras do Firestore do Nosso Dinheiro.
+//
+// ÚNICA FONTE DE VERDADE dos e-mails: `js/config.js` (EMAILS_PERMITIDOS).
+// A lista abaixo TEM QUE SER IDÊNTICA a ela — o teste `tests/robustez.test.js`
+// quebra se as duas divergirem, para ninguém trocar o e-mail num lugar só.
+// Sem custom claims (que exigiriam o console do Firebase): a checagem é pelo
+// e-mail verificado da conta Google.
+//
+// O que estas regras travam (antes qualquer casa e qualquer coleção passavam):
+//  - só existe a casa `casal` (CASA_ID em js/config.js); qualquer outro
+//    caminho em /casas/... é negado por padrão (não há regra que o permita);
+//  - só as 7 coleções que o app usa: despesas, cartoes, rendas, faturas,
+//    metas, aportes e acertos. Qualquer outra coleção (ou subcoleção) é negada;
+//  - o documento da casa em si guarda só os `ajustes` do app.
+//
+// Para publicar: Firebase → Firestore Database → Regras → colar este arquivo
+// inteiro → Publicar. Depois de publicar, confira em "Regras" que a data de
+// publicação mudou.
 service cloud.firestore {
   match /databases/{database}/documents {
     function permitido() {
@@ -13,9 +29,30 @@ service cloud.firestore {
         ];
     }
 
-    match /casas/{casaId} {
+    // A casa do casal: o documento guarda só os ajustes; as coleções abaixo
+    // guardam os lançamentos. Nada fora daqui é legível nem gravável.
+    match /casas/casal {
       allow read, write: if permitido();
-      match /{colecao}/{docId} {
+
+      match /despesas/{docId} {
+        allow read, write: if permitido();
+      }
+      match /cartoes/{docId} {
+        allow read, write: if permitido();
+      }
+      match /rendas/{docId} {
+        allow read, write: if permitido();
+      }
+      match /faturas/{docId} {
+        allow read, write: if permitido();
+      }
+      match /metas/{docId} {
+        allow read, write: if permitido();
+      }
+      match /aportes/{docId} {
+        allow read, write: if permitido();
+      }
+      match /acertos/{docId} {
         allow read, write: if permitido();
       }
     }
