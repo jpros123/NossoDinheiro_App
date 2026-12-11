@@ -176,6 +176,3 @@ class FirebaseStore {
 
 export const store = firebaseConfigurado ? new FirebaseStore() : new LocalStore();
 export { COLECOES, novoId, LocalStore, FirebaseStore };
-
-export const store = firebaseConfigurado ? new FirebaseStore() : new LocalStore();
-export { COLECOES, novoId };
