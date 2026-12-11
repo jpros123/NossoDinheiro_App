@@ -137,7 +137,7 @@ h3 { font-size: 1rem; font-weight: 650; }
 .btn:hover { border-color: var(--texto-2); }
 .btn-primario { background: var(--marca); border-color: var(--marca); color: #fff; }
 .btn-primario:hover { background: var(--marca-forte); border-color: var(--marca-forte); }
-@media (prefers-color-scheme: dark) { .btn-primario { color: #1d1013; } }
+@media (prefers-color-scheme: dark) { .btn-primario { color: #fff; } }
 .btn.perigo { color: var(--negativo); }
 .btn.arquivo { cursor: pointer; }
 .link { border: 0; background: none; color: var(--marca); font-weight: 600; font-size: .85rem; padding: 0; }
@@ -401,7 +401,7 @@ h3 { font-weight: 700; letter-spacing: -.01em; }
 .chip:hover { border-color: var(--texto-2); }
 .chip.ativo { background: var(--tinta); border-color: var(--tinta); color: #fff; }
 .chip.ativo b { color: rgba(255, 255, 255, .75); opacity: 1; }
-@media (prefers-color-scheme: dark) { .chip.ativo { background: var(--marca); border-color: var(--marca); color: #1d1013; } .chip.ativo b { color: rgba(4, 35, 26, .75); } }
+@media (prefers-color-scheme: dark) { .chip.ativo { background: var(--marca); border-color: var(--marca); color: #1d1013; } .chip.ativo b { color: rgba(29, 16, 19, .75); } }
 .pill { border: 1px solid var(--linha); border-radius: 999px; padding: 6px 12px; }
 
 /* Barras de progresso */
@@ -416,7 +416,7 @@ h3 { font-weight: 700; letter-spacing: -.01em; }
 .btn:active { transform: scale(.98); }
 .btn-primario { background: linear-gradient(145deg, var(--marca), var(--marca-forte)); border-color: transparent; box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--marca) 65%, transparent); }
 .btn-primario:hover { background: var(--marca-forte); border-color: transparent; }
-@media (prefers-color-scheme: dark) { .btn-primario { color: #1d1013; } }
+@media (prefers-color-scheme: dark) { .btn-primario { color: #fff; } }
 .linha-add input, .linha-cat input, .campo input, .campo select, .campo textarea { border-radius: 14px; background: var(--superficie-2); }
 .destaque-vazio { background: linear-gradient(135deg, var(--marca-suave), color-mix(in srgb, var(--reservado-fundo) 70%, var(--marca-suave))); border-color: transparent; }
 .segmentado span { border-radius: 14px; }
@@ -511,4 +511,233 @@ h3 { font-weight: 700; letter-spacing: -.01em; }
   .conteudo { margin: 0; padding: 0; max-width: none; }
   .cartao, .kpi { break-inside: avoid; border: 1px solid #ccc; box-shadow: none; }
   .caixa-grafico { height: 260px; }
+}
+
+/* =====================================================================
+   Camada visual Blush — ver as informações com calma
+   Tipografia de destaque (Fraunces) para os valores, respiro maior,
+   herói da sobra em primeiro lugar e barras/listas mais suaves.
+   Só aparência: nenhum cálculo ou comportamento muda aqui.
+   ===================================================================== */
+:root {
+  --fonte-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --rosa: #b85c6e;
+  --rosa-claro: #f6dfe2;
+  --lavanda: #8b6fd8;
+  --pessego: #e08a5a;
+}
+body { font-size: 15.5px; line-height: 1.55; letter-spacing: -.004em; }
+h2, .kpi strong, .meta-valores strong, .grande, .sobra strong { font-family: var(--fonte-display); }
+h2 { font-size: 1.7rem; font-weight: 700; letter-spacing: -.02em; }
+h3 { font-size: 1.02rem; }
+.tela { gap: 18px; }
+.grade-2 { gap: 16px; }
+.cabecalho-tela { margin-top: 10px; }
+.sub { font-size: .93rem; }
+
+/* Fundo com um sopro de rosa (só no claro; no escuro fica limpo) */
+@media (prefers-color-scheme: light) {
+  body {
+    background:
+      radial-gradient(700px 320px at 85% -60px, color-mix(in srgb, var(--rosa) 10%, transparent), transparent 70%),
+      radial-gradient(600px 300px at -10% 30%, color-mix(in srgb, var(--lavanda) 8%, transparent), transparent 70%),
+      var(--fundo);
+  }
+}
+
+/* Seletor de mês: pílula leve */
+.seletor-mes { border-radius: 999px; padding: 4px 6px; }
+.mes-atual { border-radius: 999px; }
+.seletor-mes .btn-icone { border-radius: 999px; }
+
+/* KPIs: a sobra vira herói em largura total, no topo; rendas e despesas
+   ficam lado a lado, cada uma com um tom suave próprio */
+.kpis { grid-template-columns: 1fr 1fr; gap: 12px; }
+.kpi.positivo, .kpi.negativo { order: -1; grid-column: 1 / -1; padding: 22px 22px 20px; border-radius: 26px; }
+.kpi.positivo strong, .kpi.negativo strong { font-size: 2.5rem; line-height: 1.05; margin: 8px 0 6px; }
+.kpi.positivo span, .kpi.negativo span { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
+.kpi.positivo small, .kpi.negativo small { font-size: .85rem; }
+.kpis .kpi:not(.positivo):not(.negativo) { padding: 16px 18px; }
+.kpis .kpi:first-child { background: color-mix(in srgb, var(--marca-suave) 55%, var(--superficie)); }
+.kpis .kpi:nth-child(2) { background: color-mix(in srgb, var(--pessego) 10%, var(--superficie)); }
+.kpis .kpi:first-child strong { color: var(--marca-forte); }
+.kpis .kpi:nth-child(2) strong { color: var(--texto); }
+@media (max-width: 560px) {
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .kpi.positivo strong, .kpi.negativo strong { font-size: 2.1rem; }
+  .kpi:last-child { display: block; }
+  .kpis .kpi:not(.positivo):not(.negativo) strong { font-size: 1.05rem; }
+}
+@media (min-width: 760px) { .kpis { grid-template-columns: 1fr 1fr; } }
+
+/* Cartões: mais respiro, cantos maiores, sombra mais leve */
+.cartao { padding: 22px; border-radius: 26px; box-shadow: 0 2px 4px rgba(74, 44, 51, .03), 0 14px 32px -18px rgba(74, 44, 51, .18); }
+.cartao-titulo { margin-bottom: 14px; }
+.cartao-titulo h3 { font-family: var(--fonte-display); font-size: 1.12rem; font-weight: 700; }
+.cartao-titulo small { font-size: .8rem; }
+
+/* Listas: linhas mais altas, separador só entre itens, toque suave */
+.linha { padding: 13px 2px; }
+.linha:hover { background: color-mix(in srgb, var(--marca-suave) 45%, transparent); border-radius: 12px; }
+.linha-info strong { font-weight: 600; font-size: .95rem; }
+.linha-info small { font-size: .8rem; }
+.linha .num { font-size: .95rem; font-weight: 650; }
+
+/* Barras de categoria: trilho mais alto e macio, preenchimento em
+   degradê rosa → lavanda; o estouro continua vermelho-rosado */
+.trilho { height: 12px; background: color-mix(in srgb, var(--linha) 60%, var(--superficie)); }
+.preench { background: linear-gradient(90deg, var(--rosa), var(--lavanda)); }
+.preench.completo { background: linear-gradient(90deg, var(--positivo), color-mix(in srgb, var(--positivo) 60%, #b5d9a8)); }
+.mini-trilho { height: 8px; }
+.barra-topo { margin-bottom: 8px; }
+.barra-topo span:first-child { font-weight: 600; }
+.linha-tipo { padding: 9px 0; }
+.linha-tipo .ponto { width: 12px; height: 12px; border-radius: 50%; }
+.linha-tipo .nome { font-weight: 550; }
+
+/* Faturas: o valor ganha peso e o chip fica mais discreto */
+.cartao-fatura h3 { font-family: var(--fonte-display); }
+.fatura-info { background: color-mix(in srgb, var(--marca-suave) 55%, var(--superficie)); border-radius: 14px; padding: 10px 12px; }
+.icone-cartao { border-radius: 6px; }
+
+/* Botões e FAB no rosa do tema */
+.btn-primario { background: linear-gradient(145deg, #c96a7c, var(--marca-forte)); }
+.fab { background: linear-gradient(145deg, #c96a7c, var(--marca-forte)); box-shadow: 0 14px 30px -8px color-mix(in srgb, var(--rosa) 65%, transparent); }
+@media (prefers-color-scheme: dark) { .fab { color: #fff; } }
+
+/* Navegação: ativa em pílula rosa */
+.nav-item.ativo { color: var(--marca-forte); }
+.nav-item.ativo svg { background: var(--marca-suave); color: var(--marca-forte); }
+@media (min-width: 900px) {
+  .nav .nav-item.ativo { box-shadow: inset 3px 0 0 #e8aab4; }
+  .nav .nav-item.ativo svg { color: #e8aab4; }
+  .marca { color: #e8aab4; }
+}
+
+/* Login e modal no mesmo tom */
+.login-card h1 { font-family: var(--fonte-display); font-size: 1.9rem; }
+.logo-grande { background: var(--marca-suave); }
+.modal { border-radius: 28px; }
+.modal-corpo h2 { font-family: var(--fonte-display); }
+
+/* Metas: o valor guardado também ganha a serifada */
+.meta-valores strong { font-size: 1.7rem; }
+.chip.ativo { background: var(--tinta); }
+
+/* ---------- Despesas e Acerto no mesmo tratamento visual ---------- */
+/* Herói do total de Despesas: número grande em serifa, partes do mês e
+   barra mostrando quanto são contas fixas */
+.resumo-despesas { background: linear-gradient(135deg, color-mix(in srgb, var(--marca-suave) 70%, var(--superficie)), var(--superficie)); }
+.resumo-despesas-topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.resumo-despesas-topo > div:first-child span { font-size: .8rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--texto-2); }
+.resumo-despesas-topo strong { display: block; font-family: var(--fonte-display); font-size: 2.1rem; line-height: 1.05; letter-spacing: -.02em; margin-top: 2px; }
+.resumo-despesas-partes { display: flex; gap: 16px; flex-wrap: wrap; }
+.resumo-despesas-partes span { font-size: .8rem; color: var(--texto-2); display: flex; flex-direction: column; }
+.resumo-despesas-partes b { font-size: .95rem; color: var(--texto); }
+.resumo-despesas small { display: block; margin-top: 8px; color: var(--texto-2); font-size: .8rem; }
+
+/* Grupo de categoria: barra fina de participação logo abaixo do título */
+.grupo-categoria .trilho.fino { height: 6px; margin: -6px 0 2px; }
+.parte-grupo { margin: 0 0 6px; font-size: .76rem; color: var(--texto-2); }
+.grupo-categoria .cartao-titulo h3 { font-family: var(--fonte-display); }
+
+/* Busca arredondada como pílula e títulos de seção em serifa */
+.busca input { border-radius: 999px; padding: 12px 16px; }
+.secao-titulo h2 { font-family: var(--fonte-display); }
+
+/* Cartões: valor da fatura em serifa e respiro no cabeçalho */
+.cartao-fatura-bloco .cartao-titulo { align-items: center; }
+.secao-titulo { border-top: 1px solid var(--linha); }
+
+/* Acerto: avatares com iniciais e barra dividida JP x Duda */
+.avatar-pessoa { width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .82rem; flex-shrink: 0; letter-spacing: .02em; }
+.barra-acerto { display: flex; height: 14px; border-radius: 99px; overflow: hidden; margin: 4px 0 8px; background: var(--superficie-2); }
+.barra-acerto span { display: block; height: 100%; }
+.legenda-acerto { display: flex; gap: 16px; flex-wrap: wrap; font-size: .82rem; color: var(--texto-2); margin-bottom: 6px; }
+.legenda-acerto i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.legenda-acerto span { font-weight: 600; }
+
+/* Histórico do acerto: o estado (acertado / falta) ganha peso visual */
+.linha .num[style] { font-weight: 700; }
+
+/* ---------- Rendas e Relatórios no mesmo tratamento visual ---------- */
+/* Pílulas de variação (Relatórios): verde suave para melhora, rosa para piora */
+.var { display: inline-block; font-weight: 700; font-size: .74rem; padding: 1px 8px; border-radius: 999px; background: var(--superficie-2); }
+.var-pos { background: var(--pago-fundo); color: var(--positivo); }
+.var-neg { background: color-mix(in srgb, var(--negativo) 12%, var(--superficie)); color: var(--negativo); }
+
+/* Ranking das maiores despesas: número em círculo suave */
+.rank { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .82rem; flex-shrink: 0; background: var(--marca-suave); color: var(--marca-forte); font-family: var(--fonte-display); }
+.linha:has(.rank) .linha-info strong { font-size: .95rem; }
+
+/* Mês a mês (Relatórios): linhas com respiro e valores em serifa */
+.linha-sobra { padding: 13px 0; }
+.linha-sobra:hover { background: color-mix(in srgb, var(--marca-suave) 35%, transparent); border-radius: 10px; }
+.ls-mes strong { font-family: var(--fonte-display); font-size: 1rem; }
+.ls-sobra { font-family: var(--fonte-display); font-size: 1rem; }
+.linha-sobra.cab { font-size: .72rem; }
+
+/* Cartão do gráfico: respiro interno para o canvas */
+.caixa-grafico { padding: 4px 2px; }
+
+/* ---------- Ajustes e modais no mesmo tratamento visual ---------- */
+/* Perfil: cartão em degradê suave, avatar maior com anel, nome em serifa */
+.perfil { background: linear-gradient(135deg, color-mix(in srgb, var(--marca-suave) 75%, var(--superficie)), var(--superficie)); align-items: center; gap: 14px; }
+.perfil img { width: 56px; height: 56px; border-radius: 50%; border: 3px solid var(--superficie); box-shadow: 0 4px 14px -4px rgba(74, 44, 51, .35); }
+.perfil .avatar-pessoa.grande { width: 56px; height: 56px; font-size: 1.05rem; border: 3px solid var(--superficie); background: var(--marca-suave); color: var(--marca-forte); }
+.perfil strong { font-family: var(--fonte-display); font-size: 1.25rem; display: block; }
+.perfil-modo { flex-shrink: 0; }
+
+/* Importação e backup: identidade própria, sem parecer formulário comum */
+.cartao-importar { border: 1.5px dashed color-mix(in srgb, var(--rosa) 45%, var(--linha)); background: color-mix(in srgb, var(--marca-suave) 40%, var(--superficie)); }
+.cartao-backup { background: color-mix(in srgb, var(--reservado-fundo) 45%, var(--superficie)); }
+
+/* Listas de Ajustes: chips mais macios e campo de adicionar em pílula */
+.lista-ajustes .chip, .chips .chip { border-radius: 999px; }
+.linha-add input { border-radius: 999px; }
+
+/* Configuração de cartões: cada cartão num bloco macio */
+.cfg-cartao { background: var(--superficie-2); border-radius: 16px; padding: 12px 14px; margin-top: 10px; border-top: 0; }
+.cfg-cartao:first-of-type { margin-top: 0; }
+.cfg-nome strong { font-family: var(--fonte-display); font-size: 1rem; }
+
+/* Categorias: barra de % ideal logo abaixo de cada linha */
+.linha-cat + .trilho.fino { height: 6px; margin: -2px 0 10px; }
+.linha-cat input { border-radius: 12px; }
+
+/* Modais: entrada suave, escolhas com respiro e rodapé com separador */
+.modal { animation: modal-entrar .22s ease; }
+@keyframes modal-entrar { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.modal-corpo { gap: 14px; }
+.modal-corpo h2 { font-size: 1.35rem; }
+.campo > span { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; }
+.campo input, .campo select, .campo textarea { padding: 13px 14px; border-radius: 16px; }
+.escolha { border-radius: 18px; padding: 16px; transition: border-color .15s, background .15s, transform .15s, box-shadow .15s; }
+.escolha:hover { border-color: var(--rosa); background: var(--marca-suave); transform: translateY(-1px); box-shadow: 0 8px 20px -10px rgba(74, 44, 51, .35); }
+.escolha b { font-family: var(--fonte-display); font-size: 1.05rem; font-weight: 700; }
+.modal-acoes { border-top: 1px solid var(--linha); padding-top: 14px; }
+.segmentado span { transition: border-color .15s, background .15s; }
+.check-linha { background: var(--superficie-2); border-radius: 14px; padding: 10px 12px; }
+
+/* =====================================================================
+   Revisão visual — ajustes encontrados na passada por todas as telas
+   ===================================================================== */
+/* Navegação inferior com 7 abas: em celular estreito ela rolava para fora
+   da tela (7 x 60px > 360px). Agora rola por dentro, sem barra visível. */
+@media (max-width: 560px) {
+  .nav-inferior { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .nav-inferior::-webkit-scrollbar { display: none; }
+  .nav-item { min-width: 48px; flex-shrink: 0; padding: 6px 6px; font-size: .68rem; }
+  .nav-item.ativo svg { width: 44px; padding: 2px 10px; }
+  /* Status de sincronização: só a bolinha, o texto "Offline · salvo no
+     aparelho" espremia o seletor de mês no topo */
+  .status-sync { font-size: 0; padding: 5px 8px; gap: 0; }
+  .status-sync::before { width: 9px; height: 9px; }
+}
+
+/* Configuração de cartões: 3 campos lado a lado não cabem em tela muito
+   estreita — o limite desce para a linha de baixo */
+@media (max-width: 480px) {
+  .cfg-campos { grid-template-columns: 1fr 1fr; }
+  .cfg-campos .campo:last-child { grid-column: 1 / -1; }
 }
