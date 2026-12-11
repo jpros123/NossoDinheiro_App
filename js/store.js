@@ -3,7 +3,7 @@
 import { firebaseConfig, EMAILS_PERMITIDOS, CASA_ID } from "./config.js";
 
 const FB_VER = "10.12.2";
-const COLECOES = ["despesas", "cartoes", "rendas", "faturas", "metas", "aportes"];
+const COLECOES = ["despesas", "cartoes", "rendas", "faturas", "metas", "aportes", "acertos"];
 
 export const firebaseConfigurado = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
@@ -66,10 +66,13 @@ class LocalStore {
     this._gravar(col, lista);
   }
   // ops: [{tipo:'add'|'update'|'delete', col, id?, dados?}]
+  // Operações em coleção desconhecida são ignoradas: sem isso, um `col`
+  // com erro de digitação criava lixo no banco (ou quebrava o lote local).
   async lote(ops) {
     const porCol = {};
     for (const c of COLECOES) porCol[c] = this._ler(c);
     for (const op of ops) {
+      if (!COLECOES.includes(op.col)) continue;
       const lista = porCol[op.col];
       if (op.tipo === "add") {
         const item = { ...op.dados, id: op.id || novoId(), criadoEm: Date.now() };
@@ -161,6 +164,7 @@ class FirebaseStore {
     for (let i = 0; i < ops.length; i += 450) {
       const b = this.fs.writeBatch(this.db);
       for (const op of ops.slice(i, i + 450)) {
+        if (!COLECOES.includes(op.col)) continue; // coleção desconhecida: ignora
         if (op.tipo === "add") b.set(op.id ? this._doc(op.col, op.id) : this.fs.doc(this._col(op.col)), { ...op.dados, criadoEm: Date.now() });
         else if (op.tipo === "update") b.update(this._doc(op.col, op.id), op.dados);
         else if (op.tipo === "delete") b.delete(this._doc(op.col, op.id));
@@ -169,6 +173,9 @@ class FirebaseStore {
     }
   }
 }
+
+export const store = firebaseConfigurado ? new FirebaseStore() : new LocalStore();
+export { COLECOES, novoId, LocalStore, FirebaseStore };
 
 export const store = firebaseConfigurado ? new FirebaseStore() : new LocalStore();
 export { COLECOES, novoId };
