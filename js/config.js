@@ -15,8 +15,8 @@ export const EMAILS_PERMITIDOS = [
 export const CASA_ID = "casal";
 
 export const PADRAO = {
-  cartoes: ["Itau Black", "Cresol Igor", "Nubank Igor", "Nu Thais", "Itau Click Thais", "Itau MC Thais"],
-  pessoas: ["Jp", "Duda", "Casal"],
+  cartoes: ["Itau Black", "Cresol JP", "Nubank JP", "Nu Duda", "Itau Click Duda", "Itau MC Duda"],
+  pessoas: ["JP", "Duda", "Casal"],
   categorias: [
     { nome: "Essencial", ideal: 50 },
     { nome: "Estilo de vida", ideal: 25 },
@@ -29,3 +29,4 @@ export const PADRAO = {
     "Presentes", "Taxas e juros", "Poupança", "Outros"
   ]
 };
+
