@@ -30,6 +30,14 @@ export function dividirEmParcelas(total, n) {
   return Array.from({ length: n }, (_, i) => deCentavos(base + (i < resto ? 1 : 0)));
 }
 
+// Ao editar uma parcela de um grupo, preserva a diferença em centavos
+// entre as parcelas (ex.: 33,34 + 33,33 + 33,33): cada parcela futura
+// recebe o novo valor + (valor original dela - valor original da editada).
+// Sem isso, editar a primeira parcela aplicava 33,34 a todas e o total mudava.
+export function ajustarParcelasEditadas(novoValor, valorOriginalEditada, valoresOriginais) {
+  return valoresOriginais.map((v) => adicionar(novoValor, subtrair(v, valorOriginalEditada)));
+}
+
 // ---------------------------------------------------------------------
 // Meses ("2026-12")
 // ---------------------------------------------------------------------
@@ -98,6 +106,9 @@ export function calcularMes(dados, A, m) {
   faturas.forEach((f) => { if (f.informado != null && f.informado - f.somaItens > 0.009) acumular(tipos, "Fatura não detalhada", f.informado - f.somaItens); });
   const pessoas = {};
   itens.forEach((i) => acumular(pessoas, i.quem || "Casal", i.valor));
+  // A parte da fatura que não foi detalhada não tem "quem": vai para
+  // "Fatura não detalhada", para a soma por pessoa fechar com o total do cartão.
+  faturas.forEach((f) => { if (f.informado != null && f.informado - f.somaItens > 0.009) acumular(pessoas, "Fatura não detalhada", f.informado - f.somaItens); });
 
   return {
     fixas, itens, faturas, salarios, receber,
@@ -163,11 +174,16 @@ function cartaoDoMes(c) {
   return { parcelas, avista: Math.max(0, subtrair(c.totalCartoes, parcelas)) };
 }
 
+// Média dos gastos à vista do cartão nos últimos 3 meses, contando SÓ os meses
+// com movimento à vista (avista > 0). Um mês sem fatura, ou com fatura só de
+// parcelas (avista zero), não entra na média: incluir o zero puxaria a média
+// para baixo e subestimaria o gasto futuro.
 function mediaAvista(dados, A, ref) {
   const vals = [];
   for (let k = 0; k < 3; k++) {
     const c = calcularMes(dados, A, somaMes(ref, -k));
-    if (c.faturas.length) vals.push(paraCentavos(cartaoDoMes(c).avista));
+    const avista = paraCentavos(cartaoDoMes(c).avista);
+    if (avista > 0) vals.push(avista);
   }
   return vals.length ? deCentavos(Math.round(vals.reduce((s, v) => s + v, 0) / vals.length)) : 0;
 }
@@ -193,7 +209,16 @@ export function projetarMeses(dados, A, hoje, n = 6) {
     const fixas = temFixas ? c.totalFixas : somar(fixasRef.filter((d) => continuaNaParcela(d.parcelas, dist)));
     const rendas = temSalarios ? somar(c.salarios) : somar(salariosRef);
     const cartao = cartaoDoMes(c);
-    const avista = Math.max(mediaVista, cartao.avista);
+    // Gasto à vista do mês projetado — regra escolhida (sem max()):
+    //  - se o mês já tem gasto à vista lançado (compra avulsa ou fatura
+    //    informada), vale o valor real, mesmo que seja menor que a média;
+    //  - se o mês só tem parcelas (ou nada lançado), o à vista ainda não
+    //    aconteceu e vale a média dos meses com movimento.
+    // Usar max(media, real) distorcia a sobra nos dois sentidos: com real
+    // baixo, inflava a despesa (sobra subestimada); com real zero num mês
+    // só de parcelas, a média era o único valor sensato — e continua sendo.
+    const temAvistaReal = c.itens.some((i) => nParcelas(i) <= 1) || c.faturas.some((f) => f.informado != null);
+    const avista = temAvistaReal ? cartao.avista : mediaVista;
     const comprometido = adicionar(fixas, cartao.parcelas);
     const despesas = adicionar(comprometido, avista);
     const pct = rendas > 0 ? comprometido / rendas : null;
@@ -246,7 +271,14 @@ export function calcularMetas(metas, aportes, base, hoje) {
     const alvo = reserva ? deCentavos(Math.round(paraCentavos(ref) * (Number(m.meses) || 6))) : Number(m.alvo) || 0;
     const faltante = Math.max(0, subtrair(alvo, guardado));
     const ultimos3 = [0, 1, 2].map((k) => somaMes(hoje, -k));
-    const ritmo = deCentavos(Math.round(meus.filter((a) => ultimos3.includes(a.mes)).reduce((s, a) => s + paraCentavos(a.valor), 0) / 3));
+    // Ritmo = média por mês COM aporte, não por mês corrido. Antes, dividir
+    // sempre por 3 subestimava o ritmo de quem aportou em só 1 ou 2 dos
+    // últimos 3 meses (ex.: R$ 300 em um único mês dava ritmo de R$ 100) e
+    // empurrava a previsão de conclusão para longe sem motivo.
+    const mesesComAporte = new Set(meus.filter((a) => ultimos3.includes(a.mes)).map((a) => a.mes)).size;
+    const ritmo = mesesComAporte
+      ? deCentavos(Math.round(meus.filter((a) => ultimos3.includes(a.mes)).reduce((s, a) => s + paraCentavos(a.valor), 0) / mesesComAporte))
+      : 0;
     const previsao = faltante > 0 && ritmo > 0 ? somaMes(hoje, Math.ceil(faltante / ritmo)) : null;
     const mesesAtePrazo = m.prazo ? diffMeses(hoje, m.prazo) : null;
     const necessarioMes = m.prazo && faltante > 0 && mesesAtePrazo >= 1 ? deCentavos(Math.ceil(paraCentavos(faltante) / mesesAtePrazo)) : null;
@@ -256,7 +288,7 @@ export function calcularMetas(metas, aportes, base, hoje) {
     else if (m.prazo && ritmo > 0 && previsao && previsao > m.prazo) status = "atencao";
     else if (m.prazo && !ritmo) status = "atencao";
     return {
-      ...m, guardado, alvo, faltante, ritmo, previsao, necessarioMes, status,
+      ...m, guardado, alvo, faltante, ritmo, mesesRitmo: mesesComAporte, previsao, necessarioMes, status,
       pct: alvo > 0 ? Math.min(1, guardado / alvo) : 0,
       cobertura: reserva && ref > 0 ? guardado / ref : null,
       aportes: [...meus].sort((a, b) => (b.mes || "").localeCompare(a.mes || "") || (b.criadoEm || 0) - (a.criadoEm || 0))
@@ -377,3 +409,4 @@ export function gerarIcs(A, hoje) {
   if (!eventos.length) return null;
   return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Nosso Dinheiro//Vencimentos de cartao//PT-BR", "CALSCALE:GREGORIAN", ...eventos, "END:VCALENDAR", ""].join("\r\n");
 }
+
