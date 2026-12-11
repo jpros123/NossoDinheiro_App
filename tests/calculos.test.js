@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   somar, dividirEmParcelas, paraCentavos, somaMes, diffMeses, mesHoje,
-  calcularMes, calcularSobras, projetarMeses, mediaEssencial, calcularMetas, continuaNaParcela
+  calcularMes, calcularSobras, projetarMeses, mediaEssencial, calcularMetas, continuaNaParcela,
+  ajustarParcelasEditadas
 } from "../js/calculos.js";
 
 const A = {
@@ -70,6 +71,24 @@ test("setembro/2025 da planilha: rendas, despesas e sobra exatas", () => {
   assert.equal(c.porTipo["Fatura não detalhada"], 8106.96);
   const estilo = c.porCategoria.find((p) => p.nome === "Estilo de vida");
   assert.equal(estilo.real, 9206.96); // fixa avulsa + fatura
+});
+
+test("porPessoa inclui a parte não detalhada da fatura e fecha com o total", () => {
+  const c = calcularMes(setembro25(), A, "2025-09");
+  // itens: 100 de "Casal"; fatura informada 8206,96 - soma 100 = 8106,96 não detalhada
+  assert.equal(c.porPessoa["Casal"], 100);
+  assert.equal(c.porPessoa["Fatura não detalhada"], 8106.96);
+  const somaPessoas = Object.values(c.porPessoa).reduce((s, v) => s + v, 0);
+  assert.equal(Math.round(somaPessoas * 100) / 100, c.totalCartoes);
+});
+
+test("ajustarParcelasEditadas preserva o rateio em centavos", () => {
+  // 100,00 em 3x = 33,34 + 33,33 + 33,33; editar a 1ª para 40,00
+  assert.deepEqual(ajustarParcelasEditadas(40, 33.34, [33.34, 33.33, 33.33]), [40, 39.99, 39.99]);
+  // parcelas iguais não mudam de forma diferente
+  assert.deepEqual(ajustarParcelasEditadas(500, 500, [500, 500]), [500, 500]);
+  // editar a 2ª parcela: só ela e as seguintes mudam, com o mesmo deslocamento
+  assert.deepEqual(ajustarParcelasEditadas(60, 50, [50, 50, 50]), [60, 60, 60]);
 });
 
 test("tetos por categoria: ok, atenção e estouro", () => {
@@ -170,6 +189,49 @@ test("projeção usa lançamentos reais do mês quando existem e sinaliza compro
 
 test("projeção sem dados", () => {
   assert.equal(projetarMeses(vazio(), A, "2026-12").vazio, true);
+});
+
+// ---------------------------------------------------------------- robustez: média à vista, projeção e ritmo
+test("média à vista ignora meses sem movimento à vista (só parcelas ou sem fatura)", () => {
+  const d = vazio();
+  d.rendas.push({ mes: "2026-12", tipo: "salario", valor: 10000 });
+  d.despesas.push({ mes: "2026-12", descricao: "Aluguel", valor: 3000, recorrente: true, categoria: "Essencial" });
+  d.cartoes.push(
+    { mes: "2026-12", cartao: "Itau", valor: 800, parcelaTotal: 1 },          // à vista 800
+    { mes: "2026-11", cartao: "Itau", valor: 600, parcelaTotal: 3 },          // só parcela: à vista 0, não entra
+    { mes: "2026-10", cartao: "Itau", valor: 400, parcelaTotal: 1 }           // à vista 400
+  );
+  const jan = projetarMeses(d, A, "2026-12", 1).meses[0];
+  assert.equal(jan.avista, 600); // (800 + 400) / 2 — o mês só de parcelas não puxa a média para baixo
+  assert.equal(jan.sobra, 10000 - 3000 - 0 - 600);
+});
+
+test("projeção: gasto à vista já lançado vale o real; sem ele, vale a média (nunca o maior dos dois)", () => {
+  const d = paraProjetar(); // média à vista 700 (dez 800, nov 600)
+  d.cartoes.push({ mes: "2027-01", cartao: "Itau", valor: 300, parcelaTotal: 1 }); // à vista real de janeiro: 300
+  const jan = projetarMeses(d, A, "2026-12", 1).meses[0];
+  assert.equal(jan.avista, 300); // antes era max(700, 300) = 700, inflando a despesa e achatando a sobra
+  assert.equal(jan.sobra, 10000 - 4000 - 500 - 300);
+  // fevereiro não tem nada lançado: volta a média
+  const fev = projetarMeses(d, A, "2026-12", 2).meses[1];
+  assert.equal(fev.avista, 700);
+});
+
+test("ritmo da meta divide só pelos meses em que houve aporte", () => {
+  const base = { valor: 0 };
+  const [umMes, doisMeses] = calcularMetas([
+    { id: "a", tipo: "meta", alvo: 6000 },
+    { id: "b", tipo: "meta", alvo: 6000 }
+  ], [
+    { metaId: "a", mes: "2026-12", valor: 300 },                              // só 1 mês com aporte
+    { metaId: "b", mes: "2026-12", valor: 200 }, { metaId: "b", mes: "2026-11", valor: 200 } // 2 meses
+  ], base, "2026-12").itens;
+  assert.equal(umMes.ritmo, 300); // antes: 300 / 3 = 100
+  assert.equal(umMes.mesesRitmo, 1);
+  assert.equal(umMes.previsao, somaMes("2026-12", 19)); // faltam 5700 a 300/mês
+  assert.equal(doisMeses.ritmo, 200);
+  assert.equal(doisMeses.mesesRitmo, 2);
+  assert.equal(doisMeses.previsao, somaMes("2026-12", 28)); // faltam 5600 a 200/mês
 });
 
 // ---------------------------------------------------------------- metas
