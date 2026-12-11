@@ -4,14 +4,17 @@
 
 const MESES = {
   janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6,
-  julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12
+  julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
+  // abreviações aceitas nas abas ("Nov.26", "Set-25")
+  jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6,
+  jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12
 };
 
 export function semAcento(s) {
   return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 
-// "Maio.22" -> "2022-05"; "Agosto.23 Original" e "Empréstimo" -> null
+// "Maio.22" -> "2022-05"; "Nov.26" -> "2026-11"; "Agosto.23 Original" e "Empréstimo" -> null
 export function mesDaAba(nome) {
   const m = semAcento(nome).match(/^([a-z]+)\s*[.\-/ ]\s*(\d{2,4})$/);
   if (!m || !MESES[m[1]]) return null;
@@ -27,7 +30,13 @@ export function dinheiro(v) {
   if (!s) return null;
   const neg = s.startsWith("-") || s.startsWith("(");
   s = s.replace(/[-()]/g, "");
-  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  if (s.includes(",") && s.includes(".")) {
+    // os dois separadores presentes: o último é o decimal
+    if (s.lastIndexOf(",") > s.lastIndexOf(".")) s = s.replace(/\./g, "").replace(",", ".");
+    else s = s.replace(/,/g, "");
+  } else if (s.includes(",")) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  }
   const n = Number(s);
   if (!Number.isFinite(n)) return null;
   return Math.round((neg ? -n : n) * 100) / 100;
@@ -50,7 +59,7 @@ const REGRAS_TIPO = [
   ["Saúde", /remedio|consulta|farmacia|medic|dentista|exame|plano de saude|seguro de vida|unimed|inalador|cirurgia|canetas emagrecedoras|panvel|raia|dipirona|boxe|academia/],
   ["Casa", /aluguel|agua|energia|copel|luz|internet|geladeira|micro|fogao|condominio|\bgas\b|mudanca|frete|casa|mobilia|movel|cortina|varao|cortador de grama|aspirador|papel de parede|torneira|mesa|escorredor|faqueiro|talheres|copos|aquecedor|plantas|rejunte|ceramica|material de construcao|seguro locacao|tela|cama/],
   ["Mercado", /mercado(?! pago| livre)|supermercado|atacad|padaria|acougue|hortifruti|feira/],
-  ["Roupas", /roupa|sapato|havan|renner|riachuelo|tenis|t3nis|pernambucanas|calcado|vestido|calca|blusa|camisa|camiseta|sandalia|sutia|chinelo|bermuda|\bmaio\b|shorts|uniforme|mala|acessorios thais|\bcea\b/],
+  ["Roupas", /roupa|sapato|havan|renner|riachuelo|tenis|t3nis|pernambucanas|calcado|vestido|calca|blusa|camisa|camiseta|sandalia|sutia|chinelo|bermuda|\bmaio\b|shorts|uniforme|mala|acessorios duda|\bcea\b/],
   ["Educação", /curso|faculdade|livro|escola|aula|mentoria|\bmba\b|ministros/],
   ["Presentes", /presente|aniversario|lembrancinha|pascoa|doces/]
 ];
@@ -74,22 +83,35 @@ function normalizarCategoria(c, categorias) {
   return null;
 }
 
+// Nomes canônicos: JP e Duda. Os nomes antigos da planilha (Igor/Thais)
+// ainda são reconhecidos na entrada, mas nunca são gravados na saída.
+export function normalizarPessoa(nome) {
+  const n = semAcento(nome);
+  if (/\b(duda|eduarda|thais)\b/.test(n)) return "Duda";
+  if (/\b(jp|igor|joao)\b/.test(n)) return "JP";
+  return "Casal";
+}
+function trocarNomeLegado(n) {
+  return n.replace(/\bigor\b/g, "jp").replace(/\bthais\b/g, "duda")
+    .replace(/\bjoao\b/g, "jp").replace(/\beduarda\b/g, "duda");
+}
+
 function normalizarCartao(nome, cartoesConhecidos) {
-  let n = semAcento(nome).replace(/\s+/g, " ");
+  let n = trocarNomeLegado(semAcento(nome).replace(/\s+/g, " "));
   if (!n) return "";
   if (/^mercado ?n?pago$/.test(n)) n = "mercado pago";
   const chave = n.replace(/\s/g, "");
   const achado = cartoesConhecidos.find((c) => semAcento(c).replace(/\s/g, "") === chave);
   if (achado) return achado;
-  // Capitaliza palavras: "cresol igor" -> "Cresol Igor"
+  // Capitaliza palavras: "cresol jp" -> "Cresol JP"
   return n.replace(/\b\p{L}/gu, (l) => l.toUpperCase());
 }
 
-// "Cartão Nu Igor" -> "Nubank Igor" (cada palavra é início de uma palavra do cartão)
+// "Cartão Nu JP" -> "Nubank JP" (cada palavra é início de uma palavra do cartão)
 export function cartaoDaFatura(desc, cartoesConhecidos) {
   const direto = normalizarCartao(String(desc).replace(/^\s*cart[aã]o\s*/i, ""), [...cartoesConhecidos]);
   if (cartoesConhecidos.includes(direto)) return direto;
-  const tokens = semAcento(desc).replace(/^cartao\s*/, "").split(/\s+/).filter(Boolean);
+  const tokens = trocarNomeLegado(semAcento(desc).replace(/^cartao\s*/, "")).split(/\s+/).filter(Boolean);
   let melhor = null, sobra = Infinity;
   for (const c of cartoesConhecidos) {
     const ct = semAcento(c).split(/\s+/);
@@ -98,16 +120,13 @@ export function cartaoDaFatura(desc, cartoesConhecidos) {
     }
   }
   if (melhor) return melhor;
-  const nome = String(desc).trim().replace(/^cart[aã]o\s*/i, "").replace(/\b\p{L}/gu, (l) => l.toUpperCase());
+  const nome = trocarNomeLegado(semAcento(String(desc).trim().replace(/^cart[aã]o\s*/i, ""))).replace(/\b\p{L}/gu, (l) => l.toUpperCase());
   if (nome && !cartoesConhecidos.includes(nome)) cartoesConhecidos.push(nome);
   return nome || "Sem cartão";
 }
 
 function quemDoCartao(cartao) {
-  const n = semAcento(cartao);
-  if (n.includes("thais")) return "Thais";
-  if (n.includes("igor")) return "Igor";
-  return "Casal";
+  return normalizarPessoa(cartao);
 }
 
 // Lê uma aba (matriz de linhas) e devolve { despesas, cartoes, rendas }
@@ -170,7 +189,7 @@ export function lerAba(linhas, mes, opcoes = {}) {
         if (desc && !dn.includes("receber")) {
           out.rendas.push({
             mes, tipo: "salario", descricao: desc, valor,
-            pessoa: dn.includes("thais") ? "Thais" : dn.includes("igor") ? "Igor" : "Casal",
+            pessoa: normalizarPessoa(desc),
             recebido: true
           });
           continue;
@@ -195,8 +214,8 @@ export function lerAba(linhas, mes, opcoes = {}) {
     const cPT = achaColuna(hCart, /^parcela total/, cO);
     let cVT = achaColuna(hCart, /^valor total/, cO);
     if (cVT < 0) cVT = achaColuna(hCart, /^valor$/, cO);
-    const cVI = achaColuna(hCart, /^valor igor/, cO);
-    const cVTh = achaColuna(hCart, /^valor thais/, cO);
+    const cVI = achaColuna(hCart, /^valor (igor|jp|joao)/, cO);
+    const cVTh = achaColuna(hCart, /^valor (thais|duda|eduarda)/, cO);
     const cEst = achaColuna(hCart, /estudio/, cO);
     let cartaoAnterior = "";
     for (let r = hCart + 1; r < L.length; r++) {
@@ -207,7 +226,7 @@ export function lerAba(linhas, mes, opcoes = {}) {
       const cartao = normalizarCartao(txt(r, cC), cartoesConhecidos) || cartaoAnterior || "Sem cartão";
       cartaoAnterior = cartao;
       const vi = dinheiro(L[r][cVI]) || 0, vt = dinheiro(L[r][cVTh]) || 0;
-      const quem = vi && !vt ? "Igor" : vt && !vi ? "Thais" : quemDoCartao(cartao);
+      const quem = vi && !vt ? "JP" : vt && !vi ? "Duda" : quemDoCartao(cartao);
       const doEstudio = cEst >= 0 && semAcento(txt(r, cEst)).startsWith("sim");
       const parcelaTotal = Math.max(1, inteiro(L[r][cPT]) || 1);
       out.cartoes.push({
