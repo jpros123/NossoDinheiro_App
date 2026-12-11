@@ -55,7 +55,7 @@ const ABAS = [
   { id: "ajustes", nome: "Ajustes", lateral: true, icone: '<path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>' }
 ];
 
-const CORES = ["#1f6f5c", "#e07a3f", "#3b6fb6", "#c9a227", "#8e5bb5", "#d1495b", "#2a9d8f", "#7a8b3a", "#b5651d", "#5c7cfa", "#9c6644", "#7d8590", "#e76f51", "#4d908e"];
+const CORES = ["#b85c6e", "#8b6fd8", "#e08a5a", "#c9a227", "#7a9a72", "#7a9cc6", "#c96f4a", "#9c5b7a", "#d9a441", "#a87b8a", "#6f8f7a", "#b08a5a", "#8a6f9c", "#d98a94"];
 
 // =====================================================================
 // Utilitários
@@ -268,7 +268,7 @@ function textoVencimento(v) {
 
 const mapaCorTipo = {};
 function corTipo(t, i = 0) {
-  if (t === "Fatura não detalhada") return "#9aa3a0";
+  if (t === "Fatura não detalhada") return "#b09a9c";
   const idx = aj().tipos.indexOf(t);
   if (idx >= 0) return CORES[idx % CORES.length];
   if (!mapaCorTipo[t]) mapaCorTipo[t] = CORES[(Object.keys(mapaCorTipo).length + 5 + i) % CORES.length];
@@ -302,8 +302,12 @@ function telaDespesas(c) {
     const itens = visiveis.filter((d) => d.categoria === cat).sort((a, b) => (ehFixa(b) - ehFixa(a)) || ((b.valor || 0) - (a.valor || 0)));
     const extra = filtro === "todas" && cat === A.categoriaFaturas && c.totalCartoes ? `<div class="linha sutil"><div class="linha-info" data-acao="rolar-cartoes"><strong>Faturas de cartão</strong><small>detalhadas mais abaixo, em Cartões</small></div><span class="num">${brl(c.totalCartoes)}</span></div>` : "";
     if (!itens.length && !extra) return "";
-    return `<div class="cartao">
-      <div class="cartao-titulo"><h3>${esc(cat || "Sem categoria")}</h3><span class="num">${brl(soma(itens) + (extra ? c.totalCartoes : 0))}</span></div>
+    const totalGrupo = soma(itens) + (extra ? c.totalCartoes : 0);
+    const parteGrupo = c.totalDespesas ? Math.round((totalGrupo / c.totalDespesas) * 100) : 0;
+    return `<div class="cartao grupo-categoria">
+      <div class="cartao-titulo"><h3>${esc(cat || "Sem categoria")}</h3><span class="num">${brl(totalGrupo)}</span></div>
+      <div class="trilho fino" title="${parteGrupo}% do mês"><div class="preench" style="width:${parteGrupo}%"></div></div>
+      <p class="parte-grupo">${parteGrupo}% das despesas do mês</p>
       ${itens.map((d) => `<div class="linha">
         ${chipStatus(d.status, "status-fixa", d.id)}
         <div class="linha-info" data-acao="editar-fixa" data-id="${d.id}"><strong>${esc(d.descricao)}</strong><small>${esc(d.tipo || "")}${d.parcelas ? ` · parcela ${esc(d.parcelas)}` : ""}</small>${linhaObs(d.obs)}</div>
@@ -326,6 +330,14 @@ function telaDespesas(c) {
       <button class="btn" data-acao="nova-fixa" data-fixa="1">+ Fixa</button>
       <button class="btn btn-primario" data-acao="novo-cartao">+ Cartão</button>
     </div>
+  </div>
+  <div class="cartao resumo-despesas">
+    <div class="resumo-despesas-topo">
+      <div><span>Total do mês</span><strong class="num">${brl(c.totalDespesas)}</strong></div>
+      <div class="resumo-despesas-partes"><span>Fixas <b class="num">${brl(totFixas)}</b></span><span>Avulsas <b class="num">${brl(totAvulsas)}</b></span><span>Cartões <b class="num">${brl(c.totalCartoes)}</b></span></div>
+    </div>
+    <div class="trilho"><div class="preench" style="width:${c.totalDespesas ? Math.round((totFixas / c.totalDespesas) * 100) : 0}%"></div></div>
+    <small>${c.totalDespesas ? Math.round((totFixas / c.totalDespesas) * 100) : 0}% do mês são contas fixas · ${brl(pagos)} já pagos</small>
   </div>
   <div class="chips rolagem">${chipF("todas", "Todas", c.totalDespesas)}${chipF("fixas", "Fixas", totFixas)}${chipF("avulsas", "Avulsas", totAvulsas)}${chipF("cartoes", "Cartões", c.totalCartoes)}</div>
   ${campoBusca("Buscar por descrição, tipo, categoria ou cartão…")}
@@ -384,15 +396,23 @@ function telaRendas(c) {
     </div>
   </div>
   ${campoBusca("Buscar por descrição ou pessoa…")}
+  <div class="cartao resumo-despesas">
+    <div class="resumo-despesas-topo">
+      <div><span>Total do mês</span><strong class="num">${brl(c.totalRendas)}</strong></div>
+      <div class="resumo-despesas-partes"><span>Salários <b class="num">${brl(soma(c.salarios))}</b></span><span>A receber <b class="num">${brl(soma(c.receber))}</b></span><span>Pendente <b class="num">${brl(c.receberPendente)}</b></span></div>
+    </div>
+    <div class="trilho"><div class="preench" style="width:${c.totalRendas ? Math.round((soma(c.salarios) / c.totalRendas) * 100) : 0}%"></div></div>
+    <small>${c.totalRendas ? Math.round((soma(c.salarios) / c.totalRendas) * 100) : 0}% da renda do mês já é salário · ${c.receberPendente ? `${brl(c.receberPendente)} ainda a receber` : "nada pendente para receber"}</small>
+  </div>
   <div class="grade-2">
     <div class="cartao">
       <div class="cartao-titulo"><h3>Salários e entradas</h3><span class="num">${brl(soma(c.salarios))}</span></div>
-      ${c.salarios.map((r) => `<div class="linha"><div class="linha-info" data-acao="editar-renda" data-id="${r.id}"><strong>${esc(r.descricao)}</strong><small>${esc(r.pessoa || "")}</small>${linhaObs(r.obs)}</div><span class="num">${brl(r.valor)}</span></div>`).join("")
+      ${c.salarios.map((r) => `<div class="linha"><span class="avatar-pessoa" style="background:${(r.pessoa || "") === "Duda" ? "var(--reservado-fundo)" : "var(--marca-suave)"};color:${(r.pessoa || "") === "Duda" ? "var(--reservado)" : "var(--marca-forte)"}">${esc(String(r.pessoa || "?").slice(0, 2).toUpperCase())}</span><div class="linha-info" data-acao="editar-renda" data-id="${r.id}"><strong>${esc(r.descricao)}</strong><small>${esc(r.pessoa || "")}</small>${linhaObs(r.obs)}</div><span class="num">${brl(r.valor)}</span></div>`).join("")
         || vazio("Nenhum salário lançado.", salAnt ? `<button class="btn" data-acao="copiar-salarios">Copiar de ${rotuloMes(anterior, true)}</button>` : "")}
     </div>
     <div class="cartao">
       <div class="cartao-titulo"><h3>A receber de alguém</h3><span class="num">${brl(soma(c.receber))}</span></div>
-      ${c.receber.length ? `<p class="dica">Marque quando o dinheiro entrar. Pendente: <b class="num">${brl(c.receberPendente)}</b></p>` : ""}
+      ${c.receber.length ? `<div class="trilho" style="margin:2px 0 6px"><div class="preench" style="width:${soma(c.receber) ? Math.round(((soma(c.receber) - c.receberPendente) / soma(c.receber)) * 100) : 0}%"></div></div><p class="dica">Marque quando o dinheiro entrar. Recebido ${brl(soma(c.receber) - c.receberPendente)} de ${brl(soma(c.receber))} · pendente <b class="num">${brl(c.receberPendente)}</b></p>` : ""}
       ${c.receber.map((r) => `<div class="linha">
         <button class="check ${r.recebido ? "on" : ""}" data-acao="toggle-recebido" data-id="${r.id}" aria-label="${r.recebido ? "Recebido" : "Marcar como recebido"}">${r.recebido ? "✓" : ""}</button>
         <div class="linha-info" data-acao="editar-renda" data-id="${r.id}"><strong class="${r.recebido ? "riscado" : ""}">${esc(r.descricao)}</strong><small>${r.recebido ? "recebido" : "pendente"}</small>${linhaObs(r.obs)}</div>
@@ -611,7 +631,7 @@ function telaRelatorios() {
   const r = resumoMensal(dados, A, S.mes);
   const ev = evolucaoMetas(S.metas, S.aportes, mesHoje());
   const anos = anosComDados();
-  const varMes = (v) => (v === null ? "—" : `${v > 0 ? "+" : ""}${brl(v)}`);
+  const varMes = (v) => (v === null ? "—" : `<span class="var ${v > 0 ? "var-pos" : v < 0 ? "var-neg" : ""}">${v > 0 ? "+" : ""}${brl(v)}</span>`);
   const linhasAno = anual.meses.map((m) => {
     const ant = comp.porMes.find((x) => x.mes === m.mes);
     const cls = m.sobra < -0.004 ? "neg" : m.sobra > 0.004 ? "pos" : "";
@@ -622,7 +642,7 @@ function telaRelatorios() {
       <span class="num ls-acum">${m.vazio && m.acumulado === 0 ? "—" : brl(m.acumulado)}</span>
     </div>`;
   }).join("");
-  const maiores = r.maioresDespesas.map((d) => `<div class="linha"><div class="linha-info"><strong>${esc(d.descricao)}</strong><small>${esc(d.tipo || d.categoria || "")} · ${esc(rotuloMes(S.mes, true))}</small></div><span class="num">${brl(d.valor)}</span></div>`).join("");
+  const maiores = r.maioresDespesas.map((d, i) => `<div class="linha"><span class="rank">${i + 1}</span><div class="linha-info"><strong>${esc(d.descricao)}</strong><small>${esc(d.tipo || d.categoria || "")} · ${esc(rotuloMes(S.mes, true))}</small></div><span class="num">${brl(d.valor)}</span></div>`).join("");
   return `
   <div class="cabecalho-tela">
     <div><h2>Relatórios</h2><p class="sub">Resumo de ${rotuloMes(S.mes)} e comparativo de ${ano} com ${ano - 1}</p></div>
@@ -657,7 +677,7 @@ function telaRelatorios() {
       <div class="cartao-titulo"><h3>Maiores despesas de ${rotuloMes(S.mes, true)}</h3></div>
       ${maiores || vazio("Nenhuma despesa neste mês.")}
       <div class="cartao-titulo" style="margin-top:12px"><h3>Por pessoa (cartão)</h3></div>
-      ${Object.entries(r.porPessoa).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<div class="linha"><div class="linha-info"><strong>${esc(p)}</strong></div><span class="num">${brl(v)}</span></div>`).join("") || vazio("Sem gastos no cartão.")}
+      ${(() => { const tot = Object.values(r.porPessoa).reduce((s, v) => s + v, 0); return Object.entries(r.porPessoa).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<div class="linha"><span class="avatar-pessoa" style="background:${p === "Duda" ? "var(--reservado-fundo)" : "var(--marca-suave)"};color:${p === "Duda" ? "var(--reservado)" : "var(--marca-forte)"}">${esc(String(p).slice(0, 2).toUpperCase())}</span><div class="linha-info"><strong>${esc(p)}</strong><small>${tot ? Math.round((v / tot) * 100) : 0}% do gasto no cartão</small></div><span class="num">${brl(v)}</span></div>`).join(""); })() || vazio("Sem gastos no cartão.")}
     </div>
   </div>
   <div class="cartao">
@@ -680,7 +700,7 @@ function telaAcerto() {
     const d = a.detalhe[p];
     const partes = [`fixas ${brl(d.fixas)}`, `cartão próprio ${brl(d.cartaoProprio)}`, `Casal ${brl(d.casal)}`];
     if (d.naoDetalhada) partes.push(`fatura não detalhada ${brl(d.naoDetalhada)}`);
-    return `<div class="linha"><div class="linha-info"><strong>${esc(p)}</strong><small>${partes.join(" · ")}</small></div><span class="num">${brl(a.gasto[p])}</span></div>`;
+    return `<div class="linha"><span class="avatar-pessoa" style="background:${p === p1 ? "var(--marca-suave)" : "var(--reservado-fundo)"};color:${p === p1 ? "var(--marca-forte)" : "var(--reservado)"}">${esc(p.slice(0, 2).toUpperCase())}</span><div class="linha-info"><strong>${esc(p)}</strong><small>${partes.join(" · ")}</small></div><span class="num">${brl(a.gasto[p])}</span></div>`;
   };
   const frase = a.valor === 0
     ? `Tudo certo em ${rotuloMes(S.mes)} — cada um gastou ${brl(a.parteJusta[p1])}, a metade do total de ${brl(a.total)}.`
@@ -702,7 +722,9 @@ function telaAcerto() {
   <div class="grade-2">
     <div class="cartao">
       <div class="cartao-titulo"><h3>Quem gastou o quê</h3><small>cartão próprio + metade do Casal, da fatura não detalhada e das fixas</small></div>
-      ${a.total > 0 ? `${detalhe(p1)}${detalhe(p2)}` : vazio("Nenhum gasto neste mês.")}
+      ${a.total > 0 ? `<div class="barra-acerto" role="img" aria-label="${esc(p1)} gastou ${Math.round((a.gasto[p1] / a.total) * 100)}% e ${esc(p2)} ${Math.round((a.gasto[p2] / a.total) * 100)}%"><span style="width:${(a.gasto[p1] / a.total) * 100}%;background:var(--rosa)"></span><span style="width:${(a.gasto[p2] / a.total) * 100}%;background:var(--lavanda)"></span></div>
+      <div class="legenda-acerto"><span><i style="background:var(--rosa)"></i>${esc(p1)} · ${Math.round((a.gasto[p1] / a.total) * 100)}%</span><span><i style="background:var(--lavanda)"></i>${esc(p2)} · ${Math.round((a.gasto[p2] / a.total) * 100)}%</span></div>
+      ${detalhe(p1)}${detalhe(p2)}` : vazio("Nenhum gasto neste mês.")}
       ${a.restoCentavo ? `<p class="dica">Resta 1 centavo sem acertar: a diferença entre os dois era ímpar, e meio centavo não existe.</p>` : ""}
       <p class="dica">A regra é: cada um deveria ter gasto metade do total do mês. Quem gastou acima da metade deve a diferença para o outro — no cartão, o que é "Casal" divide meio a meio, e as fixas também, porque são da casa.</p>
     </div>
@@ -871,20 +893,21 @@ function telaAjustes() {
   const u = S.usuario;
   return `
   <div class="cabecalho-tela"><div><h2>Ajustes</h2></div></div>
-  <div class="cartao conta">
-    ${u?.foto ? `<img src="${esc(u.foto)}" alt="" referrerpolicy="no-referrer">` : ""}
+  <div class="cartao conta perfil">
+    ${u?.foto ? `<img src="${esc(u.foto)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar-pessoa grande">${esc(String(u?.nome || "?").slice(0, 2).toUpperCase())}</span>`}
     <div><strong>${esc(u?.nome || "")}</strong><small>${store.modo === "local" ? "Modo local — sem sincronização" : esc(u?.email || "")}</small></div>
+    <span class="pill perfil-modo">${store.modo === "local" ? "Modo local" : "Sincronizado"}</span>
     ${store.modo !== "local" ? `<button class="btn" data-acao="sair">Sair</button>` : ""}
   </div>
 
-  <div class="cartao">
-    <div class="cartao-titulo"><h3>Importar a planilha do Google</h3></div>
+  <div class="cartao cartao-importar">
+    <div class="cartao-titulo"><h3>Importar a planilha do Google</h3><span class="pill">.xlsx</span></div>
     <p class="dica">No Google Sheets: <b>Arquivo → Fazer download → Microsoft Excel (.xlsx)</b>. Depois escolha o arquivo aqui. Cada aba "Mês.AA" vira um mês (abas como "Empréstimo" e "… Original" são ignoradas). Os meses importados substituem o que já existir nesses meses.</p>
     <label class="btn btn-primario arquivo">Escolher arquivo .xlsx<input type="file" id="arquivo-xlsx" accept=".xlsx,.xls,.ods" hidden></label>
   </div>
 
-  <div class="cartao">
-    <div class="cartao-titulo"><h3>Importar extrato do banco (OFX/CSV)</h3></div>
+  <div class="cartao cartao-importar">
+    <div class="cartao-titulo"><h3>Importar extrato do banco (OFX/CSV)</h3><span class="pill">OFX · CSV</span></div>
     <p class="dica">Exporte o extrato no app do banco como <b>OFX</b> ou <b>CSV</b> e escolha o arquivo aqui. Despesas viram despesas avulsas (ou compras no cartão, se você escolher) e entradas viram salário. Lançamentos que já existem — mesma data, descrição e valor — são pulados.</p>
     <label class="btn btn-primario arquivo">Escolher arquivo .ofx ou .csv<input type="file" id="arquivo-extrato" accept=".ofx,.csv,.txt" hidden></label>
   </div>
@@ -910,14 +933,14 @@ function telaAjustes() {
       <div class="cartao-titulo"><h3>Categorias, % ideal e teto</h3></div>
       <p class="dica">O <b>% ideal</b> compara com a renda do mês. O <b>teto</b> é um limite em reais por mês (opcional): o app avisa no Resumo quando a categoria chega a 80% e quando passa.</p>
       <div class="linha-cat cab-cat"><span>Categoria</span><span>% ideal</span><span>Teto (R$)</span></div>
-      ${A.categorias.map((c, i) => `<div class="linha-cat"><input type="text" value="${esc(c.nome)}" data-cat-nome="${i}" aria-label="Nome da categoria"><input type="number" min="0" max="100" value="${esc(c.ideal)}" data-cat-ideal="${i}" aria-label="% ideal"><input type="text" inputmode="decimal" value="${c.teto > 0 ? valorBR(c.teto) : ""}" placeholder="sem teto" data-cat-teto="${i}" aria-label="Teto mensal em reais"></div>`).join("")}
+      ${A.categorias.map((c, i) => `<div class="linha-cat"><input type="text" value="${esc(c.nome)}" data-cat-nome="${i}" aria-label="Nome da categoria"><input type="number" min="0" max="100" value="${esc(c.ideal)}" data-cat-ideal="${i}" aria-label="% ideal"><input type="text" inputmode="decimal" value="${c.teto > 0 ? valorBR(c.teto) : ""}" placeholder="sem teto" data-cat-teto="${i}" aria-label="Teto mensal em reais"></div><div class="trilho fino" title="${esc(c.ideal)}% da renda"><div class="preench" style="width:${Math.min(Number(c.ideal) || 0, 100)}%"></div></div>`).join("")}
       <label class="campo"><span>Faturas de cartão contam como</span><select id="cat-faturas">${A.categorias.map((c) => `<option ${c.nome === A.categoriaFaturas ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>
       <button class="btn" data-acao="salvar-categorias">Salvar categorias</button>
     </div>
   </div>
 
-  <div class="cartao">
-    <div class="cartao-titulo"><h3>Backup</h3></div>
+  <div class="cartao cartao-backup">
+    <div class="cartao-titulo"><h3>Backup</h3><span class="pill">automático 1x por dia</span></div>
     <p class="dica">O app guarda sozinho uma cópia de tudo neste navegador (no máximo 1x por dia, ${esc(textoUltimoBackupAuto())}). Baixe uma cópia para guardar fora, ou restaure um backup — o arquivo é conferido antes, e se estiver corrompido o app avisa o que está errado em vez de restaurar pela metade.</p>
     <div class="acoes"><button class="btn" data-acao="exportar">Baixar backup</button>
     <button class="btn" data-acao="exportar-auto">Baixar cópia automática</button>
